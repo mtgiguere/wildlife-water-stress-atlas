@@ -321,6 +321,51 @@ test.describe('Wildlife Water Stress Atlas — Mapbox App', () => {
   });
 
   // ---------------------------------------------------------------------------
+  // No coverage ≠ no stress (STRESS view). An occurrence outside every layer's
+  // extent carries null per-stressor scores; its total must read as NO DATA,
+  // never as an invented 0 (green). Pixel-level colour is guarded in
+  // test_mapbox_visual.spec.ts; these pin the value/tooltip/legend semantics.
+  // ---------------------------------------------------------------------------
+
+  const UNCOVERED = { species: 'Test', year: 2020, stress_water: null, stress_roads: null, stress_settlements: null };
+
+  test('a fully uncovered occurrence has no cumulative stress value, not zero', async ({ page }) => {
+    // eslint-disable-next-line no-undef
+    const agg = await page.evaluate((p) => scenarioAggregate(p), UNCOVERED);
+    expect(agg).toBeNull();
+  });
+
+  test('excluding the only measured stressor leaves the total uncovered', async ({ page }) => {
+    await page.locator('.view-btn', { hasText: 'STRESS' }).click();
+    await page.locator('.scenario-btn', { hasText: 'Water' }).click();
+    // eslint-disable-next-line no-undef
+    const agg = await page.evaluate((p) => scenarioAggregate(p), { ...UNCOVERED, stress_water: 0.4 });
+    expect(agg).toBeNull();
+  });
+
+  test('a partially covered occurrence aggregates only what was measured', async ({ page }) => {
+    // eslint-disable-next-line no-undef
+    const agg = await page.evaluate((p) => scenarioAggregate(p), { ...UNCOVERED, stress_water: 0.5 });
+    expect(agg).toBeCloseTo(0.5, 10);
+  });
+
+  test('the tooltip of an uncovered occurrence says NO DATA, not a 0% total', async ({ page }) => {
+    await page.locator('.view-btn', { hasText: 'STRESS' }).click();
+    await page.evaluate((p) => {
+      // eslint-disable-next-line no-undef
+      showAggregateStressTooltip({ originalEvent: { clientX: 20, clientY: 20 } }, p);
+    }, UNCOVERED);
+    const tip = page.locator('#tooltip');
+    await expect(tip).toContainText('NO DATA');
+    await expect(tip).not.toContainText('0%');
+  });
+
+  test('the cumulative-stress legend explains the no-data colour', async ({ page }) => {
+    await page.locator('.view-btn', { hasText: 'STRESS' }).click();
+    await expect(page.locator('#legend-aggregate')).toContainText('No data');
+  });
+
+  // ---------------------------------------------------------------------------
   // Year slider
   // ---------------------------------------------------------------------------
 
