@@ -31,9 +31,10 @@ When OSM data updates, re-run this script to refresh the GeoJSON.
 from pathlib import Path
 
 import geopandas as gpd
+import pandas as pd
 
 from wildlife_water_stress_atlas.analytics.apply import apply_road_threat_score
-from wildlife_water_stress_atlas.analytics.overlap import add_distance_to_road
+from wildlife_water_stress_atlas.analytics.overlap import add_distance_to_road, within_layer_extent
 from wildlife_water_stress_atlas.analytics.stress_engine import score_stressor
 from wildlife_water_stress_atlas.analytics.stressors import FeatureProximity
 from wildlife_water_stress_atlas.config.species import SPECIES_CONFIG
@@ -72,14 +73,24 @@ def compute_road_threats(
     Returns:
         GeoDataFrame with distance_to_road_m, road_class, and
         road_threat_score columns added.
+        All three are null for occurrences outside the roads layer's extent
+        (uncovered — no measurement), never a fabricated 0.
     """
     with_distances = add_distance_to_road(occurrences, roads)
+
+    # Out of the layer's extent the nearest-feature distance only says where the
+    # data stops, so there is no measurement: blank it (and its class) and leave
+    # the score null. Same rule as export_stress, so this view and STRESS agree.
+    covered = within_layer_extent(with_distances, roads)
+    with_distances.loc[~covered, ["distance_to_road_m", "road_class"]] = None
     return apply_road_threat_score(with_distances, _road_threat_score)
 
 
-def _road_threat_score(distance_m: float, road_class: str, species: str) -> float:
+def _road_threat_score(distance_m: float, road_class: str, species: str) -> float | None:
     """Adapter to the unified engine (cutover): the roads-stressor value the
     legacy threat_scoring.road_threat_score used to return."""
+    if pd.isna(distance_m) or pd.isna(road_class):
+        return None  # uncovered: no measurement, so no score (never an invented 0)
     return score_stressor(species, "roads", FeatureProximity(distance_m, road_class))
 
 

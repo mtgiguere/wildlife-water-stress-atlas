@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import geopandas as gpd
+import pandas as pd
 import pytest
 from shapely.geometry import Point
 
@@ -30,14 +31,20 @@ def mock_occurrences():
 
 @pytest.fixture
 def mock_settlements():
-    """Normalized settlements GDF as OSMSettlements.load() produces."""
+    """Normalized settlements GDF as OSMSettlements.load() produces.
+
+    The last two villages are EXTENT ANCHORS: far from every test occurrence
+    (never the nearest), they widen the layer's bounding box the way a
+    continental layer does, so the occurrences near the origin count as covered
+    (see within_layer_extent).
+    """
     return gpd.GeoDataFrame(
         {
-            "settlement_class": ["city", "village"],
-            "source_id": ["settlement_0", "settlement_1"],
-            "region": ["africa", "africa"],
+            "settlement_class": ["city", "village", "village", "village"],
+            "source_id": ["settlement_0", "settlement_1", "anchor_sw", "anchor_ne"],
+            "region": ["africa"] * 4,
         },
-        geometry=[Point(0, 0), Point(0.5, 0)],
+        geometry=[Point(0, 0), Point(0.5, 0), Point(-10, -10), Point(10, 10)],
         crs="EPSG:4326",
     )
 
@@ -108,6 +115,74 @@ def test_compute_settlement_threats_works_for_all_species(mock_settlements):
         )
         result = compute_settlement_threats(occ, mock_settlements, scientific_name)
         assert result["settlement_threat_score"].between(0.0, 1.0).all()
+
+
+# ---------------------------------------------------------------------------
+# Out-of-extent occurrences are UNCOVERED, not scored
+#
+# WHY: nearest-feature distance always returns a number, so an occurrence the
+# settlement layer does not cover is measured to wherever the data stops and gets a
+# confident score. export_stress already marks these uncovered (fix #3 of the
+# data-honesty pass); this view must agree with it, or the same occurrence reads
+# "NO DATA" in STRESS and "NONE" here. Score, distance AND class are all
+# meaningless out of extent, so all three are null.
+# ---------------------------------------------------------------------------
+
+
+def _settlement_occ(points):
+    return gpd.GeoDataFrame(
+        {"species": ["Hyperolius marmoratus"] * len(points), "year": [2020] * len(points)},
+        geometry=points,
+        crs="EPSG:4326",
+    )
+
+
+def test_compute_settlement_threats_leaves_an_out_of_extent_occurrence_unscored(mock_settlements):
+    from scripts.export_settlement_threats import compute_settlement_threats
+
+    result = compute_settlement_threats(_settlement_occ([Point(50, 50)]), mock_settlements, "Hyperolius marmoratus")
+
+    row = result.iloc[0]
+    assert pd.isna(row["settlement_threat_score"])
+    assert pd.isna(row["distance_to_settlement_m"])
+    assert pd.isna(row["settlement_class"])
+
+
+def test_compute_settlement_threats_scores_only_the_covered_occurrences(mock_settlements):
+    from scripts.export_settlement_threats import compute_settlement_threats
+
+    result = compute_settlement_threats(_settlement_occ([Point(1, 0), Point(50, 50)]), mock_settlements, "Hyperolius marmoratus")
+
+    assert 0.0 <= result.iloc[0]["settlement_threat_score"] <= 1.0
+    assert result.iloc[0]["settlement_class"] is not None
+    assert pd.isna(result.iloc[1]["settlement_threat_score"])
+
+
+def test_compute_settlement_threats_treats_an_empty_layer_as_covering_nothing(mock_settlements):
+    """A layer that failed to load must not certify every occurrence as safe."""
+    from scripts.export_settlement_threats import compute_settlement_threats
+
+    result = compute_settlement_threats(_settlement_occ([Point(1, 0)]), mock_settlements.iloc[0:0], "Hyperolius marmoratus")
+
+    assert pd.isna(result.iloc[0]["settlement_threat_score"])
+
+
+def test_export_settlement_threat_writes_json_null_for_an_uncovered_occurrence(tmp_path, mock_settlements):
+    """The frontend contract: an uncovered score reaches the map as JSON null —
+    not NaN (invalid JSON), not 0 (an invented "no threat")."""
+    from scripts.export_settlement_threats import export_settlement_threat
+
+    occ_path = tmp_path / "occ.gpkg"
+    _settlement_occ([Point(1, 0), Point(50, 50)]).to_file(occ_path, driver="GPKG")
+    out = tmp_path / "out.geojson"
+
+    export_settlement_threat(occ_path, tmp_path / "unused.gpkg", out, "Hyperolius marmoratus", settlements=mock_settlements)
+
+    props = [f["properties"] for f in json.loads(out.read_text())["features"]]
+    assert isinstance(props[0]["settlement_threat_score"], float)
+    assert props[1]["settlement_threat_score"] is None
+    assert props[1]["distance_to_settlement_m"] is None
+    assert props[1]["settlement_class"] is None
 
 
 # ---------------------------------------------------------------------------

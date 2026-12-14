@@ -64,14 +64,27 @@ data for.**
       `null` not 0, tooltip says NO DATA, legend has a No-data swatch.
       `NO_DATA_COLOR #8F9BA6` replaces the unused near-invisible slate.
       SwiftShader guards check grey vs green (chroma) AND grey vs black (luma).
-- [ ] **ROADS / SETTLEMENTS views still invent zeros for uncovered occurrences.**
-      `within_layer_extent` (fix #3) is applied only in `export_stress.py`;
-      `export_road_threats.py` / `export_settlement_threats.py` score every
-      occurrence as measured, so the SETTLEMENTS view will keep painting ~49% of
-      points as "NONE" after the regenerate. Fix: emit null scores out of extent
-      in those exports (RED first), then give `ROAD_/SETTLEMENT_THREAT_COLOR_EXPR`
-      the same null gate as `stressColorBy` and drop the `|| 0` in their
-      tooltips. Do before the regenerate, or the two views will disagree.
+- [x] **ROADS / SETTLEMENTS views no longer invent zeros for uncovered
+      occurrences** (branch `fix/threat-exports-coverage`, stacked on the grey
+      fix). `compute_road_threats` / `compute_settlement_threats` now apply
+      `within_layer_extent`: out of extent, score + distance + class are all
+      null (the distance only measured where the data stops). An EMPTY layer
+      used to crash the export (`KeyError: nan` in the scorer); it now covers
+      nothing. Frontend: both threat ramps reuse `stressColorBy`'s null gate
+      (they were byte-identical to the stress ramp), tooltips say NO DATA
+      instead of `|| 0` → NONE, both legends have the No-data swatch. Side
+      effect: `build_stress_from_scores`' docstring claim ("identical to
+      compute_species_stress") is now true for roads/settlements.
+- [ ] **POINTS (water) view has the same gap, and misses fix #5 too.**
+      `export_stress_scores.py` (PostGIS KNN → `stress_scores_gbif_*`, which the
+      POINTS view loads) scores every occurrence, and for a RESOURCE that is
+      worse than an invented zero: out of extent it inverts into *maximum
+      scarcity* (water is 81.7% covered; clawed frog 32.1%). It also passes
+      `FeatureProximity(d, None)` — no `water_type`, so the type-weight fix
+      never reaches this view. Needs: coverage (ST_Extent of `water_sources`,
+      or split the scoring out of `compute_stress_scores` into a pure,
+      testable step), carry `water_type` from the KNN join, null → NO DATA in
+      `STRESS_COLOR_EXPR`/`showTooltip`. Do before the regenerate.
 
 ### 🟡 Open expert decision (do not guess — see ResourceStressor docstring)
 

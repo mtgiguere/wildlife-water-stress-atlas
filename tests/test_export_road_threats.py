@@ -24,6 +24,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import geopandas as gpd
+import pandas as pd
 import pytest
 from shapely.geometry import LineString, Point
 
@@ -45,14 +46,19 @@ def mock_occurrences():
 
 @pytest.fixture
 def mock_roads():
-    """Normalized roads GDF as OSMRoads.load() produces."""
+    """Normalized roads GDF as OSMRoads.load() produces.
+
+    The second road is an EXTENT ANCHOR: far from every test occurrence (never
+    the nearest), it widens the layer's bounding box the way a continental layer
+    does, so occurrences near x=0 count as covered (see within_layer_extent).
+    """
     return gpd.GeoDataFrame(
         {
-            "road_class": ["primary"],
-            "source_id": ["road_0"],
-            "region": ["africa"],
+            "road_class": ["primary", "primary"],
+            "source_id": ["road_0", "road_anchor"],
+            "region": ["africa", "africa"],
         },
-        geometry=[LineString([(0, -1), (0, 1)])],
+        geometry=[LineString([(0, -1), (0, 1)]), LineString([(10, -10), (10, 10)])],
         crs="EPSG:4326",
     )
 
@@ -154,6 +160,74 @@ def test_compute_road_threats_works_for_all_species(mock_roads):
         )
         result = compute_road_threats(occurrences, mock_roads, scientific_name)
         assert result["road_threat_score"].between(0.0, 1.0).all()
+
+
+# ---------------------------------------------------------------------------
+# Out-of-extent occurrences are UNCOVERED, not scored
+#
+# WHY: nearest-feature distance always returns a number, so an occurrence the
+# road layer does not cover is measured to wherever the data stops and gets a
+# confident score. export_stress already marks these uncovered (fix #3 of the
+# data-honesty pass); this view must agree with it, or the same occurrence reads
+# "NO DATA" in STRESS and "NONE" here. Score, distance AND class are all
+# meaningless out of extent, so all three are null.
+# ---------------------------------------------------------------------------
+
+
+def _road_occ(points):
+    return gpd.GeoDataFrame(
+        {"species": ["Hyperolius marmoratus"] * len(points), "year": [2020] * len(points)},
+        geometry=points,
+        crs="EPSG:4326",
+    )
+
+
+def test_compute_road_threats_leaves_an_out_of_extent_occurrence_unscored(mock_roads):
+    from scripts.export_road_threats import compute_road_threats
+
+    result = compute_road_threats(_road_occ([Point(50, 50)]), mock_roads, "Hyperolius marmoratus")
+
+    row = result.iloc[0]
+    assert pd.isna(row["road_threat_score"])
+    assert pd.isna(row["distance_to_road_m"])
+    assert pd.isna(row["road_class"])
+
+
+def test_compute_road_threats_scores_only_the_covered_occurrences(mock_roads):
+    from scripts.export_road_threats import compute_road_threats
+
+    result = compute_road_threats(_road_occ([Point(1, 0), Point(50, 50)]), mock_roads, "Hyperolius marmoratus")
+
+    assert 0.0 <= result.iloc[0]["road_threat_score"] <= 1.0
+    assert result.iloc[0]["road_class"] is not None
+    assert pd.isna(result.iloc[1]["road_threat_score"])
+
+
+def test_compute_road_threats_treats_an_empty_layer_as_covering_nothing(mock_roads):
+    """A layer that failed to load must not certify every occurrence as safe."""
+    from scripts.export_road_threats import compute_road_threats
+
+    result = compute_road_threats(_road_occ([Point(1, 0)]), mock_roads.iloc[0:0], "Hyperolius marmoratus")
+
+    assert pd.isna(result.iloc[0]["road_threat_score"])
+
+
+def test_export_road_threat_writes_json_null_for_an_uncovered_occurrence(tmp_path, mock_roads):
+    """The frontend contract: an uncovered score reaches the map as JSON null —
+    not NaN (invalid JSON), not 0 (an invented "no threat")."""
+    from scripts.export_road_threats import export_road_threat
+
+    occ_path = tmp_path / "occ.gpkg"
+    _road_occ([Point(1, 0), Point(50, 50)]).to_file(occ_path, driver="GPKG")
+    out = tmp_path / "out.geojson"
+
+    export_road_threat(occ_path, tmp_path / "unused.gpkg", out, "Hyperolius marmoratus", roads=mock_roads)
+
+    props = [f["properties"] for f in json.loads(out.read_text())["features"]]
+    assert isinstance(props[0]["road_threat_score"], float)
+    assert props[1]["road_threat_score"] is None
+    assert props[1]["distance_to_road_m"] is None
+    assert props[1]["road_class"] is None
 
 
 # ---------------------------------------------------------------------------

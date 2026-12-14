@@ -262,21 +262,25 @@ test.describe('Mapbox app — WebGL visual smoke test', () => {
     expect(footprint, `zero-stress dots footprint ${footprint}px — a 0-stress animal is ~invisible`).toBeGreaterThan(MIN_STRESS_FOOTPRINT);
   });
 
-  // Paint the uncovered fixture over the currently-open STRESS view and measure it
-  // against the zero-stress fixture: is it visible, is it grey, is it NOT green?
-  async function measureUncoveredAgainstZero(page) {
-    await page.evaluate((fc) => map.getSource('stress-aggregate').setData(fc), ZERO_STRESS_FIXTURE);
+  // Paint an uncovered fixture into `source` over the currently-open view and
+  // measure it against a zero-score fixture: is it visible, is it grey, is it NOT
+  // green? Defaults are the STRESS view's source/layer/fixtures.
+  async function measureUncoveredAgainstZero(
+    page,
+    { source = 'stress-aggregate', dot = 'stress-aggregate-dot', zero = ZERO_STRESS_FIXTURE, uncovered = UNCOVERED_FIXTURE } = {},
+  ) {
+    await page.evaluate(([src, fc]) => map.getSource(src).setData(fc), [source, zero] as const);
     await page.waitForTimeout(1500);
     const zeroShot = await page.locator('#map canvas').screenshot();
 
-    await page.evaluate((fc) => map.getSource('stress-aggregate').setData(fc), UNCOVERED_FIXTURE);
+    await page.evaluate(([src, fc]) => map.getSource(src).setData(fc), [source, uncovered] as const);
     await page.waitForTimeout(1500);
     const uncoveredShot = await page.locator('#map canvas').screenshot();
 
-    await setLayerVisible(page, 'stress-aggregate-dot', false);
+    await setLayerVisible(page, dot, false);
     await page.waitForTimeout(1000);
     const noDotsShot = await page.locator('#map canvas').screenshot();
-    await setLayerVisible(page, 'stress-aggregate-dot', true);
+    await setLayerVisible(page, dot, true);
 
     return {
       vsZero: changedPixels(zeroShot, uncoveredShot, STRESS_PIXEL_THRESH),
@@ -302,6 +306,28 @@ test.describe('Mapbox app — WebGL visual smoke test', () => {
     await page.locator('.stressby-btn', { hasText: 'Roads' }).click();
     expectNoDataGrey(await measureUncoveredAgainstZero(page), 'Roads');
   });
+
+  // The single-layer threat views read raw road/settlement_threat_score, which is
+  // null out of the layer's extent (export_road/settlement_threats). Same rule:
+  // NO DATA grey, never "no threat" green and never Mapbox's fallback black.
+  for (const v of [
+    { view: 'ROADS', source: 'threats', dot: 'threats-dot', glow: 'threats-glow', prop: 'road_threat_score' },
+    { view: 'SETTLEMENTS', source: 'settlement-threats', dot: 'settlement-threats-dot', glow: 'settlement-threats-glow', prop: 'settlement_threat_score' },
+  ]) {
+    test(`uncovered occurrences paint no-data grey in the ${v.view} view, not no-threat green`, async ({ page }) => {
+      await page.locator('.view-btn', { hasText: v.view }).click();
+      await page.waitForTimeout(1500);
+      await page.evaluate((p) => map.jumpTo(p), { center: [34.5, -2], zoom: 6 });
+      await setLayerVisible(page, v.glow, false);
+      const m = await measureUncoveredAgainstZero(page, {
+        source: v.source,
+        dot: v.dot,
+        zero: stressGrid({ [v.prop]: 0.0 }),
+        uncovered: stressGrid({ [v.prop]: null }),
+      });
+      expectNoDataGrey(m, v.view);
+    });
+  }
 
   test('per-stressor toggle recolors the STRESS dots', async ({ page }) => {
     await openStressViewWithFixture(page);

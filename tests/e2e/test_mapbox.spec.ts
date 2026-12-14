@@ -360,6 +360,25 @@ test.describe('Wildlife Water Stress Atlas — Mapbox App', () => {
     await expect(tip).not.toContainText('0%');
   });
 
+  for (const t of [
+    { fn: 'showThreatTooltip', prop: 'road_threat_score', dist: 'distance_to_road_m', cls: 'road_class', legend: '#legend-threat' },
+    { fn: 'showSettlementTooltip', prop: 'settlement_threat_score', dist: 'distance_to_settlement_m', cls: 'settlement_class', legend: '#legend-settlement' },
+  ]) {
+    test(`${t.fn} says NO DATA for an uncovered occurrence, not NONE`, async ({ page }) => {
+      await page.evaluate(([fn, p]) => {
+        // eslint-disable-next-line no-undef
+        window[fn]({ originalEvent: { clientX: 20, clientY: 20 } }, p);
+      }, [t.fn, { species: 'Test', year: 2020, [t.prop]: null, [t.dist]: null, [t.cls]: null }] as const);
+      const tip = page.locator('#tooltip');
+      await expect(tip).toContainText('NO DATA');
+      await expect(tip).not.toContainText('NONE');
+    });
+
+    test(`${t.legend} explains the no-data colour`, async ({ page }) => {
+      await expect(page.locator(t.legend)).toContainText('No data', { useInnerText: false });
+    });
+  }
+
   test('the cumulative-stress legend explains the no-data colour', async ({ page }) => {
     await page.locator('.view-btn', { hasText: 'STRESS' }).click();
     await expect(page.locator('#legend-aggregate')).toContainText('No data');
