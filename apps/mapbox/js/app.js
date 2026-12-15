@@ -42,25 +42,14 @@ const STRESS_COLOR_EXPR = [
 // real zero-stress value: a 0 reads green (see stressRamp below).
 const NO_DATA_COLOR = '#8F9BA6';
 
-// Road threat color ramp — continuous 0–1 road_threat_score. 0 = green (low /
-// no threat) so every occurrence is visible; threat reads as the shift to red.
-const ROAD_THREAT_COLOR_EXPR = [
-  'interpolate', ['linear'], ['get', 'road_threat_score'],
-  0,    STRESS_COLORS.low,
-  0.33, STRESS_COLORS.moderate,
-  0.66, STRESS_COLORS.high,
-  1,    STRESS_COLORS.high,
-];
+// Road threat colour — continuous 0–1 road_threat_score on the same green→red
+// ramp as stress (0 = green so every occurrence is visible). Null = out of the
+// roads layer's extent → NO DATA grey (stressColorBy's null gate; hoisted).
+const ROAD_THREAT_COLOR_EXPR = stressColorBy('road_threat_score');
 
-// Settlement threat color ramp — same green→red threat semantics as roads,
-// keyed on settlement_threat_score. Shown in the SETTLEMENTS view.
-const SETTLEMENT_THREAT_COLOR_EXPR = [
-  'interpolate', ['linear'], ['get', 'settlement_threat_score'],
-  0,    STRESS_COLORS.low,
-  0.33, STRESS_COLORS.moderate,
-  0.66, STRESS_COLORS.high,
-  1,    STRESS_COLORS.high,
-];
+// Settlement threat colour — same semantics, keyed on settlement_threat_score.
+// Shown in the SETTLEMENTS view.
+const SETTLEMENT_THREAT_COLOR_EXPR = stressColorBy('settlement_threat_score');
 
 // Settlement context points (cities & towns) — a warm violet, distinct from
 // the amber road backbone and the blue water network.
@@ -315,6 +304,9 @@ function showTooltip(e, props) {
 }
 
 function threatLevelLabel(score) {
+  // null/undefined = uncovered (outside the layer's extent): no measurement,
+  // which is NOT the same as no threat — never fall through to NONE.
+  if (score == null) return `<span style="color:${NO_DATA_COLOR}">● NO DATA</span>`;
   if (score >= 0.66) return `<span style="color:${STRESS_COLORS.high}">● HIGH</span>`;
   if (score >= 0.33) return `<span style="color:${STRESS_COLORS.moderate}">● MODERATE</span>`;
   if (score > 0)     return `<span style="color:${STRESS_COLORS.low}">● LOW</span>`;
@@ -330,7 +322,7 @@ function showThreatTooltip(e, props) {
     Year: ${props.year || '—'}<br>
     Nearest road: ${props.road_class || '—'}<br>
     Distance to road: ${distKm}<br>
-    Road threat: ${threatLevelLabel(props.road_threat_score || 0)} (${score})
+    Road threat: ${threatLevelLabel(props.road_threat_score)} (${score})
   `;
   tooltip.style.display = 'block';
   moveTooltip(e);
@@ -345,7 +337,7 @@ function showSettlementTooltip(e, props) {
     Year: ${props.year || '—'}<br>
     Nearest settlement: ${props.settlement_class || '—'}<br>
     Distance to settlement: ${distKm}<br>
-    Settlement threat: ${threatLevelLabel(props.settlement_threat_score || 0)} (${score})
+    Settlement threat: ${threatLevelLabel(props.settlement_threat_score)} (${score})
   `;
   tooltip.style.display = 'block';
   moveTooltip(e);
