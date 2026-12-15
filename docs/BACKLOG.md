@@ -52,11 +52,26 @@ data for.**
 - [ ] **Regenerate all exports + `stress_gbif_*`.** The committed GeoJSON was
       produced by the old pipeline and reflects NONE of the five fixes.
       Every published stress figure is currently stale.
-- [ ] **STRESS view must render a null `stress_aggregate` as grey.** Per-stressor
-      nulls are already handled (`to-number` coerces them out of the client-side
-      noisy-OR), but a fully-uncovered occurrence now yields a null aggregate and
-      would hit `stressRamp`'s interpolate. Grey is already reserved for exactly
-      this (UI-2); it finally has real nulls to show.
+- [x] **STRESS view renders uncovered occurrences as NO DATA grey** (branch
+      `fix/stress-null-aggregate-grey`). It was worse than "would hit the
+      interpolate": "Total" re-aggregates live, and `scenarioAggregate` /
+      `scenarioAggExpr` coerced an all-null feature to **0 → painted green and
+      tooltipped "NONE (0%)"** — the invented zero again, client-side. Colouring
+      by a single stressor sent the null into `interpolate`, which errors and
+      paints Mapbox's default **black** (≈ invisible). Now: `scenarioCoveredExpr`
+      gates the ramp (any *enabled* stressor non-null; weight ignored — 0% is a
+      measured, mitigated zero), `stressColorBy` gates on null, the total is
+      `null` not 0, tooltip says NO DATA, legend has a No-data swatch.
+      `NO_DATA_COLOR #8F9BA6` replaces the unused near-invisible slate.
+      SwiftShader guards check grey vs green (chroma) AND grey vs black (luma).
+- [ ] **ROADS / SETTLEMENTS views still invent zeros for uncovered occurrences.**
+      `within_layer_extent` (fix #3) is applied only in `export_stress.py`;
+      `export_road_threats.py` / `export_settlement_threats.py` score every
+      occurrence as measured, so the SETTLEMENTS view will keep painting ~49% of
+      points as "NONE" after the regenerate. Fix: emit null scores out of extent
+      in those exports (RED first), then give `ROAD_/SETTLEMENT_THREAT_COLOR_EXPR`
+      the same null gate as `stressColorBy` and drop the `|| 0` in their
+      tooltips. Do before the regenerate, or the two views will disagree.
 
 ### 🟡 Open expert decision (do not guess — see ResourceStressor docstring)
 

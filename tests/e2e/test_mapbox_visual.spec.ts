@@ -65,6 +65,20 @@ const SCENARIO_FIXTURE = stressGrid({ stress_aggregate: 0.91, stress_water: 0.05
 // near-invisible dark slate the ramp used to paint at 0 (UI-2).
 const ZERO_STRESS_FIXTURE = stressGrid({ stress_aggregate: 0.0, stress_water: 0.0, stress_roads: 0.0, stress_settlements: 0.0 });
 
+// Every stressor UNCOVERED (outside every layer's extent): no data, which is not
+// the same as no stress. Must paint a visible neutral grey, never zero-stress green.
+const UNCOVERED_FIXTURE = stressGrid({ stress_aggregate: null, stress_water: null, stress_roads: null, stress_settlements: null });
+
+// Highest chroma (max − min channel) a "grey" dot may average over its painted
+// pixels. Measured on this renderer: no-data grey ≈ 14, zero-stress green ≈ 124.
+const MAX_GREY_CHROMA = 60;
+// Lowest mean brightness (0–255) it may have: a null fed to an `interpolate`
+// errors and Mapbox paints its default BLACK — neutral, so it passes the chroma
+// check, but invisible on the dark basemap. This is what tells the two apart.
+// Measured: no-data grey ≈ 126, fallback black ≈ 30. (The uncovered-vs-zero diff
+// measures ≈ 3.6k px against MIN_STRESS_FOOTPRINT's 2.5k; identical renders ≈ 0.)
+const MIN_GREY_LUMA = 90;
+
 // Camera pinned over road/settlement-dense East/Central Africa so the
 // measurement does not depend on where the fly-to animation happens to land.
 const PINNED = { center: [34, -2] as [number, number], zoom: 6 };
@@ -86,6 +100,31 @@ function changedPixels(bufA: Buffer, bufB: Buffer, thresh = 30): number {
     if (d > thresh) changed++;
   }
   return changed;
+}
+
+// Colour of `bufA`'s pixels where it differs from `bufB` — i.e. what the layer
+// toggled between them looks like. `chroma` (max − min channel) is how colourful:
+// a neutral grey is low, the green/amber/red ramp ~200. `luma` (mean channel) is
+// how bright: a visible grey sits well above Mapbox's fallback black.
+function changedPixelColour(bufA: Buffer, bufB: Buffer, thresh = 30): { chroma: number; luma: number } {
+  const a = PNG.sync.read(bufA);
+  const b = PNG.sync.read(bufB);
+  let chroma = 0;
+  let luma = 0;
+  let n = 0;
+  for (let i = 0; i < a.data.length; i += 4) {
+    const d =
+      Math.abs(a.data[i] - b.data[i]) +
+      Math.abs(a.data[i + 1] - b.data[i + 1]) +
+      Math.abs(a.data[i + 2] - b.data[i + 2]);
+    if (d > thresh) {
+      const r = a.data[i], g = a.data[i + 1], bl = a.data[i + 2];
+      chroma += Math.max(r, g, bl) - Math.min(r, g, bl);
+      luma += (r + g + bl) / 3;
+      n++;
+    }
+  }
+  return n ? { chroma: chroma / n, luma: luma / n } : { chroma: NaN, luma: NaN };
 }
 
 async function setLayerVisible(page, id: string, visible: boolean) {
@@ -221,6 +260,47 @@ test.describe('Mapbox app — WebGL visual smoke test', () => {
 
     const footprint = changedPixels(withDots, withoutDots, STRESS_PIXEL_THRESH);
     expect(footprint, `zero-stress dots footprint ${footprint}px — a 0-stress animal is ~invisible`).toBeGreaterThan(MIN_STRESS_FOOTPRINT);
+  });
+
+  // Paint the uncovered fixture over the currently-open STRESS view and measure it
+  // against the zero-stress fixture: is it visible, is it grey, is it NOT green?
+  async function measureUncoveredAgainstZero(page) {
+    await page.evaluate((fc) => map.getSource('stress-aggregate').setData(fc), ZERO_STRESS_FIXTURE);
+    await page.waitForTimeout(1500);
+    const zeroShot = await page.locator('#map canvas').screenshot();
+
+    await page.evaluate((fc) => map.getSource('stress-aggregate').setData(fc), UNCOVERED_FIXTURE);
+    await page.waitForTimeout(1500);
+    const uncoveredShot = await page.locator('#map canvas').screenshot();
+
+    await setLayerVisible(page, 'stress-aggregate-dot', false);
+    await page.waitForTimeout(1000);
+    const noDotsShot = await page.locator('#map canvas').screenshot();
+    await setLayerVisible(page, 'stress-aggregate-dot', true);
+
+    return {
+      vsZero: changedPixels(zeroShot, uncoveredShot, STRESS_PIXEL_THRESH),
+      footprint: changedPixels(uncoveredShot, noDotsShot, STRESS_PIXEL_THRESH),
+      ...changedPixelColour(uncoveredShot, noDotsShot, STRESS_PIXEL_THRESH),
+    };
+  }
+
+  function expectNoDataGrey(m, where: string) {
+    expect(m.footprint, `${where}: uncovered dots footprint ${m.footprint}px — no-data occurrences are invisible`).toBeGreaterThan(MIN_STRESS_FOOTPRINT);
+    expect(m.vsZero, `${where}: uncovered vs zero-stress differ by only ${m.vsZero}px — no data is painted as zero stress`).toBeGreaterThan(MIN_STRESS_FOOTPRINT);
+    expect(m.chroma, `${where}: uncovered dots mean chroma ${m.chroma.toFixed(0)} — not a neutral no-data grey`).toBeLessThan(MAX_GREY_CHROMA);
+    expect(m.luma, `${where}: uncovered dots mean brightness ${m.luma.toFixed(0)} — too dark to see (Mapbox's fallback black?)`).toBeGreaterThan(MIN_GREY_LUMA);
+  }
+
+  test('uncovered occurrences paint no-data grey in the cumulative total, not zero-stress green', async ({ page }) => {
+    await openStressViewWithFixture(page, ZERO_STRESS_FIXTURE);
+    expectNoDataGrey(await measureUncoveredAgainstZero(page), 'Total');
+  });
+
+  test('uncovered occurrences paint no-data grey when colouring by a single stressor', async ({ page }) => {
+    await openStressViewWithFixture(page, ZERO_STRESS_FIXTURE);
+    await page.locator('.stressby-btn', { hasText: 'Roads' }).click();
+    expectNoDataGrey(await measureUncoveredAgainstZero(page), 'Roads');
   });
 
   test('per-stressor toggle recolors the STRESS dots', async ({ page }) => {

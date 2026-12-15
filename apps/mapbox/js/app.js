@@ -35,10 +35,12 @@ const STRESS_COLOR_EXPR = [
   STRESS_COLORS.fallback,
 ];
 
-// Dim slate — reserved for genuine no-data / no-coverage (Phase D confidence
-// layer). NOT used for a real zero-stress value: a 0 reads green so the animal
-// stays visible (see stressRamp / the threat ramps below).
-const ROAD_THREAT_NONE = '#2A4050';
+// Neutral grey — reserved for genuine NO DATA / no coverage: an occurrence outside
+// a layer's extent carries a null score, which is not the same as zero stress.
+// Light enough to stay visible on the dark basemap (data gaps are insights), and
+// colourless so it never reads as a point on the green→red ramp. NOT used for a
+// real zero-stress value: a 0 reads green (see stressRamp below).
+const NO_DATA_COLOR = '#8F9BA6';
 
 // Road threat color ramp — continuous 0–1 road_threat_score. 0 = green (low /
 // no threat) so every occurrence is visible; threat reads as the shift to red.
@@ -79,7 +81,12 @@ function stressRamp(valueExpr) {
     1,    STRESS_COLORS.high,
   ];
 }
-function stressColorBy(prop) { return stressRamp(['get', prop]); }
+// A single stress property → colour. A null (uncovered) score is NO DATA grey; it
+// must not reach the interpolate, which errors on null and paints Mapbox's
+// default black.
+function stressColorBy(prop) {
+  return ['case', ['==', ['get', prop], null], NO_DATA_COLOR, stressRamp(['get', prop])];
+}
 const STRESS_AGGREGATE_COLOR_EXPR = stressColorBy('stress_aggregate');
 
 // The per-occurrence stressor contributions that make up the cumulative
@@ -114,8 +121,27 @@ function scenarioAggregate(props) {
     .filter(p => scenarioEnabled[p])
     .map(p => (props[p] == null ? null : scenarioWeight[p] * props[p]))
     .filter(v => v != null);
-  if (!vals.length) return 0;
+  // Nothing measured among the enabled stressors → no total at all (null), never
+  // an invented 0. Mirrors scenarioCoveredExpr / the engine's coverage.
+  if (!vals.length) return null;
   return 1 - vals.reduce((prod, v) => prod * (1 - v), 1);
+}
+
+// Mapbox twin of scenarioAggregate's coverage rule: is ANY enabled stressor
+// actually measured (non-null) on this feature? Weight is deliberately ignored —
+// a stressor weighted to 0% was measured and mitigated, which is a real zero.
+function scenarioCoveredExpr() {
+  const covered = STRESSOR_PROPS
+    .filter(p => scenarioEnabled[p])
+    .map(p => ['!=', ['get', p], null]);
+  if (covered.length === 0) return ['literal', false];
+  return covered.length === 1 ? covered[0] : ['any', ...covered];
+}
+
+// Colour for the live cumulative total: the ramp where something was measured,
+// NO DATA grey where nothing (enabled) was.
+function scenarioColorExpr() {
+  return ['case', scenarioCoveredExpr(), stressRamp(scenarioAggExpr()), NO_DATA_COLOR];
 }
 
 // Legend/tooltip label for the cumulative total, noting any excluded stressors.
@@ -339,10 +365,13 @@ function showAggregateStressTooltip(e, props) {
     const s = `${SCENARIO_LABELS[p].toLowerCase()} ${pct(props[p])}`;
     return scenarioEnabled[p] ? s : `<span style="opacity:0.4; text-decoration:line-through">${s}</span>`;
   };
+  const total = agg == null
+    ? `<span style="color:${NO_DATA_COLOR}">● NO DATA</span> (outside every layer's coverage)`
+    : `${threatLevelLabel(agg)} (${pct(agg)})`;
   tooltip.innerHTML = `
     <strong>${cfg.emoji || ''} ${props.species || cfg.common_name || currentSpecies}</strong><br>
     Year: ${props.year || '—'}<br>
-    ${scenarioLabel()}: ${threatLevelLabel(agg)} (${pct(agg)})<br>
+    ${scenarioLabel()}: ${total}<br>
     <span style="opacity:0.75">· ${part('stress_water')} · ${part('stress_roads')} · ${part('stress_settlements')}</span>
   `;
   tooltip.style.display = 'block';
@@ -690,7 +719,7 @@ function setStressColorBy(prop) {
   currentStressBy = prop;
   // "Total" uses the live scenario expression (defaults to the full noisy-OR);
   // a single stressor colors by its own property (scenario doesn't apply there).
-  const expr = prop === 'stress_aggregate' ? stressRamp(scenarioAggExpr()) : stressColorBy(prop);
+  const expr = prop === 'stress_aggregate' ? scenarioColorExpr() : stressColorBy(prop);
   ['stress-aggregate-dot', 'stress-aggregate-glow'].forEach(id => {
     if (map.getLayer(id)) map.setPaintProperty(id, 'circle-color', expr);
   });
