@@ -37,8 +37,7 @@ jobs:
 
       - name: Vulnerability audit
         run: |
-          # CVE-2026-3219 is a vulnerability in pip itself, not in our dependencies.
-          # pip-audit flags the pip version used to run the audit — a known bootstrapping
-          # problem with no clean fix. We ignore it explicitly here rather than suppress
-          # all audit output. Re-evaluate when a patched pip version is available.
-          pip-audit --ignore-vuln CVE-2026-3219
+          # Every ignore must also be in .github/audit-ignores.json (enforced by
+          # tests/test_check_audit_ignores.py). The audit-ignores workflow opens an
+          # issue when a fixed version ships.
+          pip-audit --ignore-vuln CVE-2026-137940

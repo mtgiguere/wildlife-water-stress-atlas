@@ -18,7 +18,8 @@ jobs:
       package-manager: pip
       enforce-coverage: false
       run-format-check: true
-      audit-args: '--ignore-vuln CVE-2026-3219'
+      # Keep in sync with .github/audit-ignores.json (enforced by a test).
+      audit-args: '--ignore-vuln CVE-2026-137940'
 
   security:
     uses: mtgiguere/qa_pipeline/.github/workflows/security-qa.yml@main
