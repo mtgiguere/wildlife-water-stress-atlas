@@ -5,6 +5,7 @@ Spatial analytics for species and water relationships.
 """
 
 import geopandas as gpd
+import numpy as np
 import pandas as pd
 
 
@@ -43,9 +44,17 @@ def within_layer_extent(points: gpd.GeoDataFrame, layer: gpd.GeoDataFrame) -> pd
 def add_distance_to_water(
     occurrences: gpd.GeoDataFrame,
     water: gpd.GeoDataFrame,
+    type_weights: dict[str, float] | None = None,
 ) -> gpd.GeoDataFrame:
     """
-    Add distance-to-nearest-water values for each occurrence point.
+    Add distance-to-water values for each occurrence point.
+
+    Without type_weights this is the nearest source of any type. With them it is
+    the best USABLE source: types missing from type_weights are ignored (the
+    species cannot use them), and the rest compete on distance / weight, the
+    effective distance ResourceStressor scores. Taking the raw nearest instead
+    would let a nearby poor source mask a good one, so mapping more water could
+    raise stress.
 
     Args:
         occurrences: GeoDataFrame of species occurrence points (any species).
@@ -53,9 +62,13 @@ def add_distance_to_water(
                lakes, pans, wetlands, floodplains, etc.). The caller is
                responsible for passing all relevant water types combined,
                typically via combine_water_layers() from ingest/water.py.
+               Needs a water_type column when type_weights is given.
+        type_weights: {accessible water type: weight in (0, 1]}.
 
     Returns:
-        GeoDataFrame with a distance_to_water column (meters, EPSG:4326).
+        GeoDataFrame with distance_to_water (meters, the real distance rather
+        than the effective one) and water_type columns, EPSG:4326. Both are null
+        if the layer holds no usable type.
 
     Note:
         Distance is computed in EPSG:3857 (Web Mercator) for metric accuracy,
@@ -69,6 +82,9 @@ def add_distance_to_water(
     """
     occurrences_projected = occurrences.to_crs(epsg=3857)
     water_projected = water.to_crs(epsg=3857)
+
+    if type_weights is not None:
+        return _add_best_usable_water(occurrences_projected, water_projected, type_weights).to_crs(epsg=4326)
 
     # Carry the nearest source's type through, exactly as add_distance_to_road
     # carries road_class. Every species config sets expert `type_weights` over
@@ -95,6 +111,27 @@ def add_distance_to_water(
         joined["distance_to_water"] = []
 
     return joined.to_crs(epsg=4326)
+
+
+def _add_best_usable_water(occurrences: gpd.GeoDataFrame, water: gpd.GeoDataFrame, type_weights: dict[str, float]) -> gpd.GeoDataFrame:
+    """add_distance_to_water's type_weights branch; inputs already projected to meters."""
+    points = occurrences[["geometry"]].reset_index(drop=True)
+    best_effective = np.full(len(points), np.inf)
+    best_distance = np.full(len(points), np.nan)
+    best_type = np.full(len(points), None, dtype=object)
+
+    for water_type, weight in type_weights.items():
+        sources = water.loc[water["water_type"] == water_type, ["geometry"]]
+        if sources.empty or points.empty:
+            continue
+        joined = gpd.sjoin_nearest(points, sources, how="left", distance_col="distance")
+        distance = joined.loc[~joined.index.duplicated(keep="first"), "distance"].to_numpy()  # ties repeat a point
+        better = distance / weight < best_effective
+        best_effective[better] = distance[better] / weight
+        best_distance[better] = distance[better]
+        best_type[better] = water_type
+
+    return occurrences.assign(distance_to_water=best_distance, water_type=best_type)
 
 
 def add_distance_to_road(

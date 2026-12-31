@@ -40,7 +40,7 @@ from sqlalchemy import create_engine
 from wildlife_water_stress_atlas.analytics.scoring import classify_stress_level
 from wildlife_water_stress_atlas.analytics.stress_engine import score_stressor
 from wildlife_water_stress_atlas.analytics.stressors import FeatureProximity
-from wildlife_water_stress_atlas.config.species import SPECIES_CONFIG
+from wildlife_water_stress_atlas.config.species import SPECIES_CONFIG, get_stressor_params
 from wildlife_water_stress_atlas.ingest.gbif import OCCURRENCE_COLS
 from wildlife_water_stress_atlas.utils.generic_threader import GenericThreader
 
@@ -49,10 +49,27 @@ DB_URL = os.environ.get(
     "postgresql+psycopg2://postgres:atlas123@127.0.0.1:5433/wildlife_atlas",
 )
 
-# `covered` is the SQL form of overlap.within_layer_extent (an integration test
-# holds the two together). LEFT JOIN so an empty water table yields uncovered
-# occurrences rather than silently dropping every row.
-KNN_QUERY = """
+
+def knn_query(scientific_name: str) -> str:
+    """
+    SQL returning each occurrence with its best USABLE water source.
+
+    Best is the smallest distance / weight over the types the species can access,
+    the same rule as overlap.add_distance_to_water(type_weights=...); an
+    integration test holds the two together. Each type is its own literal
+    subquery so Postgres can use that type's partial index (load_postgis).
+
+    `covered` is the SQL form of overlap.within_layer_extent. LEFT JOIN so an
+    empty water table yields uncovered occurrences rather than dropping them.
+    """
+    table = f"occurrences_{scientific_name.lower().replace(' ', '_')}"
+    weights = get_stressor_params(scientific_name, "water")["type_weights"]
+    nearest_per_type = "\n        UNION ALL\n".join(
+        f"""        (SELECT water_type, geometry, {float(weight)} AS weight FROM water_sources
+         WHERE water_type = '{water_type.replace("'", "''")}' ORDER BY o.geometry <-> geometry LIMIT 1)"""
+        for water_type, weight in weights.items()
+    )
+    return f"""
     WITH extent AS (
         SELECT ST_SetSRID(ST_Extent(geometry)::geometry, 4326) AS box
         FROM water_sources
@@ -64,24 +81,25 @@ KNN_QUERY = """
         o.geometry,
         w.water_type,
         COALESCE(ST_Intersects(o.geometry, extent.box), FALSE) AS covered,
-        ST_Distance(
-            o.geometry::geography,
-            w.geometry::geography
-        ) AS distance_m
+        w.distance_m
     FROM {table} o
     CROSS JOIN extent
     LEFT JOIN LATERAL (
-        SELECT geometry, water_type
-        FROM water_sources
-        ORDER BY o.geometry <-> geometry
+        SELECT water_type, distance_m
+        FROM (
+            SELECT water_type, weight, ST_Distance(o.geometry::geography, geometry::geography) AS distance_m
+            FROM (
+{nearest_per_type}
+            ) nearest
+        ) measured
+        ORDER BY distance_m / weight
         LIMIT 1
-    ) w ON TRUE
-"""
+    ) w ON TRUE"""
 
 
 def score_water(occurrences: gpd.GeoDataFrame, scientific_name: str) -> gpd.GeoDataFrame:
     """
-    Score KNN_QUERY rows for water stress. Pure computation, no database.
+    Score knn_query rows for water stress. Pure computation, no database.
 
     Water is a RESOURCE, so an occurrence outside the water layer must not be
     scored: the distance to wherever the data stops would read as maximum
@@ -95,7 +113,8 @@ def score_water(occurrences: gpd.GeoDataFrame, scientific_name: str) -> gpd.GeoD
         Copy of occurrences with stress_score and stress_level columns added
     """
     out = occurrences.copy()
-    covered = out["covered"].astype(bool)
+    # A covered occurrence can still lack a usable source type: also no measurement.
+    covered = out["covered"].astype(bool) & out["distance_m"].notna()
     out["distance_m"] = out["distance_m"].astype(float).where(covered)
     out["water_type"] = out["water_type"].astype(object).where(covered, None)
 
@@ -120,10 +139,7 @@ def compute_stress_scores(engine, scientific_name: str) -> gpd.GeoDataFrame:
         GeoDataFrame with distance_m, water_type, stress_score and stress_level
         columns (all null where the water layer has no coverage)
     """
-    table = f"occurrences_{scientific_name.lower().replace(' ', '_')}"
-    query = KNN_QUERY.format(table=table)
-
-    gdf = gpd.read_postgis(query, engine, geom_col="geometry")
+    gdf = gpd.read_postgis(knn_query(scientific_name), engine, geom_col="geometry")
 
     return score_water(gdf, scientific_name)
 

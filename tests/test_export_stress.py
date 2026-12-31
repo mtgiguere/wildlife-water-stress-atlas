@@ -635,3 +635,19 @@ def test_water_type_weighting_matches_the_species_config(wide_roads, wide_settle
 
     assert result["stress_water"].iloc[0] == pytest.approx(expected)
     assert weight < 1.0, "fixture must use a discounted type or this asserts nothing"
+
+
+def test_stress_view_scores_the_best_usable_water_source():
+    """A hippo cannot use a saline lake: standing beside one is not zero stress."""
+    species = "Hippopotamus amphibius"
+    occ = gpd.GeoDataFrame({"species": [species], "year": [2020]}, geometry=[Point(0, 0)], crs="EPSG:4326")
+    water = gpd.GeoDataFrame({"water_type": ["saline_lake", "river", "river"]}, geometry=[Point(0.001, 0), Point(0.05, 0), Point(-1, -1)], crs="EPSG:4326")
+    roads = gpd.GeoDataFrame({"road_class": ["primary"]}, geometry=[LineString([(-1, -1), (1, 1)])], crs="EPSG:4326")
+    settlements = gpd.GeoDataFrame({"settlement_class": ["town"] * 2}, geometry=[Point(-1, -1), Point(1, 1)], crs="EPSG:4326")
+
+    out = compute_species_stress(occ, water=water.assign(), roads=roads, settlements=settlements, species=species)
+    assert out["water_type"].iloc[0] == "river"
+    assert out["stress_water"].iloc[0] > 0.2
+
+    none_usable = compute_species_stress(occ, water=water.assign(water_type="saline_lake"), roads=roads, settlements=settlements, species=species)
+    assert pd.isna(none_usable["stress_water"].iloc[0])

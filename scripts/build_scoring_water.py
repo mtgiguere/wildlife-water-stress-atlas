@@ -6,8 +6,9 @@ layer plus the dense HydroRIVERS network.
 
 The base layer has only 688 rivers. Scored against it alone, hippos and
 crocodiles standing in a mapped-elsewhere river read as highly water-stressed.
-The output is a separate file because water_africa_simplified.gpkg is also what
-the apps draw, and 1.5M segments must not reach a browser.
+
+The base is the FULL layer. water_africa_simplified.gpkg is what the apps draw:
+it drops every wetland, floodplain, pan and saline lake and coarsens shapes.
 
 USAGE:
 ------
@@ -27,7 +28,7 @@ import pandas as pd
 
 from wildlife_water_stress_atlas.ingest.water import SCORING_WATER_PATH, HydroRivers
 
-BASE_WATER_PATH = Path("data/processed/water_africa_simplified.gpkg")
+BASE_WATER_PATH = Path("data/processed/water_africa.gpkg")
 HYDRORIVERS_PATH = Path("data/raw/water/rivers/HydroRIVERS_v10_af.gdb")
 
 

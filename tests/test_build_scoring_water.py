@@ -105,9 +105,10 @@ def test_main_uses_the_default_paths():
     mock_export.assert_called_once_with(BASE_WATER_PATH, HYDRORIVERS_PATH, SCORING_WATER_PATH)
 
 
-def test_scoring_layer_is_not_the_browser_display_layer():
-    """1.5M rivers must never reach the app's display file."""
-    assert SCORING_WATER_PATH.name != "water_africa_simplified.gpkg"
+def test_scoring_neither_reads_nor_writes_the_browser_display_layer():
+    """The display file drops every seasonal source and coarsens shapes by up to
+    ~10 km, and 1.5M rivers must never reach a browser."""
+    assert "water_africa_simplified.gpkg" not in {BASE_WATER_PATH.name, SCORING_WATER_PATH.name}
 
 
 def test_both_scoring_paths_read_the_scoring_layer():
@@ -116,12 +117,20 @@ def test_both_scoring_paths_read_the_scoring_layer():
 
     engine = MagicMock()
     with patch.object(load_postgis, "ENGINE", engine), patch("scripts.load_postgis.gpd.read_file") as read:
+        read.return_value.__getitem__.return_value.unique.return_value = ["river", "pan"]
         load_postgis.load_water()
 
     assert Path(read.call_args.args[0]) == SCORING_WATER_PATH
     # One transaction: a failed load must not leave water_sources missing or partial.
     connection = engine.begin.return_value.__enter__.return_value
     read.return_value.to_postgis.assert_called_once_with("water_sources", connection, if_exists="replace", index=False, chunksize=50_000)
+    # knn_query searches one type at a time; without a per-type index, finding a rare
+    # type means walking past every nearer river.
+    executed = " ".join(str(call.args[0]) for call in connection.execute.call_args_list)
+    # "lake" has no rows here but species can use it: unindexed, looking for a type
+    # that is absent walks the whole table for every occurrence.
+    for water_type in ("river", "pan", "lake"):
+        assert f"USING GIST (geometry) WHERE water_type = '{water_type}'" in executed
 
 
 @pytest.mark.parametrize("script", sorted(Path("scripts").glob("*.py")), ids=lambda p: p.name)
