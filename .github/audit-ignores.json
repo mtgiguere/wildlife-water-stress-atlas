@@ -1,0 +1,7 @@
+[
+  {
+    "id": "CVE-2026-137940",
+    "package": "pillow",
+    "reason": "Crash (denial of service) in ImageMath integer divide/modulo by -1. No fixed release as of 2026-12-31. Pillow is transitive (streamlit, matplotlib) and this repo never imports it."
+  }
+]

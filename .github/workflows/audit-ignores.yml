@@ -1,0 +1,52 @@
+name: Audit ignores
+
+# Weekly reminder: opens an issue once a CVE we ignore in pip-audit has a fix.
+# Ignores are listed in .github/audit-ignores.json.
+
+on:
+  schedule:
+    - cron: "17 13 * * 1" # Mondays 13:17 UTC
+  # GitHub pauses schedules in public repos after 60 days without activity, so
+  # also check whenever something merges.
+  push:
+    branches: ["main"]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: audit-ignores
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Look for fixed versions
+        run: |
+          pip install requests
+          python scripts/check_audit_ignores.py > report.md
+          cat report.md
+
+      - name: Open an issue if a fix is available
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: "Ignored vulnerability has a fix: remove the pip-audit ignore"
+        run: |
+          [ -s report.md ] || { echo "No fixes yet."; exit 0; }
+          number=$(gh issue list --state open --limit 200 --json number,title --jq '[.[] | select(.title == env.TITLE)][0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file report.md
+          else
+            gh issue create --title "$TITLE" --body-file report.md
+          fi
