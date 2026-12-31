@@ -6,7 +6,7 @@ from sqlalchemy import create_engine
 from wildlife_water_stress_atlas.config.species import SPECIES_CONFIG
 from wildlife_water_stress_atlas.ingest.water import SCORING_WATER_PATH
 
-ENGINE = create_engine("postgresql://postgres:atlas123@127.0.0.1:5433/wildlife_atlas")
+ENGINE = create_engine("postgresql+psycopg2://postgres:atlas123@127.0.0.1:5433/wildlife_atlas")
 DATA_DIR = Path("data/processed")
 
 

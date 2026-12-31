@@ -131,6 +131,13 @@ def test_scripts_do_not_import_each_other(script):
     assert "from scripts" not in script.read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("script", sorted(Path("scripts").glob("*.py")), ids=lambda p: p.name)
+def test_database_urls_name_the_installed_driver(script):
+    """A bare postgresql:// means psycopg2 on SQLAlchemy 2.0 but psycopg (not a
+    dependency of ours) from 2.1, so it crashes on any fresh install."""
+    assert "postgresql://" not in script.read_text(encoding="utf-8")
+
+
 @pytest.mark.integration
 def test_real_scoring_layer_contains_hydrorivers():
     from pyogrio import read_info
