@@ -20,7 +20,8 @@ Files whose names start with `_` (like `_template.json`) are ignored.
 - **`hazard`** — closer = worse (roads, settlements, shipping lanes, fences).
   `score = sensitivity × class_weight × (1 − dist/threshold)`.
 - **`resource`** — closer = better; stress rises with distance (water).
-  `score = sensitivity × min(dist/threshold, 1)`.
+  `score = sensitivity × min(dist/(type_weight × threshold), 1)`, using the best
+  source the species can access (smallest `dist / type_weight`).
 - **`ambient`** — always present, no distance (climate, air pollution, salinity).
   `score = sensitivity × clamp((value − low)/(high − low), 0, 1)`.
 

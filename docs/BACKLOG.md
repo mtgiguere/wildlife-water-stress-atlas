@@ -96,12 +96,15 @@ data for.**
       browser display layer. Measured with all fixes: croc and hippo 0.1% high,
       flamingo 12.1%, clawed frog 13.5%, reed frog 41.2%.
       Next: re-fetch GBIF, reload its tables, regenerate.
-- [ ] **Scoring still ignores wetlands, floodplains and pans.** The base layer is
-      the simplified display file, which drops all 826k of the full
-      `water_africa.gpkg`'s seasonal features and keeps only `permanent_water` and
-      `river`. So the per-type weights for pan/wetland/floodplain never apply, and
-      wetland species (reed frog, 41.2%) probably read too high. Decide before
-      regenerating: switch `BASE_WATER_PATH` to the full layer?
+- [x] **Wetlands, floodplains, pans and saline lakes are scored** (branch
+      `feat/scoring-seasonal-water`). The scoring layer now starts from the full
+      `water_africa.gpkg` (2.4M features with HydroRIVERS). Each occurrence is
+      scored on the best source its species can USE (smallest distance / weight
+      over `accessible_types`), in both POINTS (SQL) and STRESS (GeoPandas); an
+      integration test holds the two together and a Hypothesis property test pins
+      "adding water never raises stress". Before, `accessible_types` was ignored
+      and the raw nearest source won. Share at high water stress: reed frog
+      41.2% → 18.9%, clawed frog 13.5% → 8.5%, flamingo 12.1% → 11.0%.
 
 ### 🟡 Open expert decision (do not guess — see ResourceStressor docstring)
 
@@ -116,10 +119,12 @@ for that is the per-feature `permanence` / `months_water` the water schema
 already carries (and still does not use), not a per-type weight that also
 encodes suitability. An ecologist should decide.
 
-**HydroRIVERS segments are all treated as permanent water.** 45% of them average
-under 0.1 m³/s and 10% have zero mean discharge, so dry channels count as rivers
-and arid-zone stress may read too low. `DIS_AV_CMS` / `ORD_STRA` are in the source
-data and could set reliability or a cutoff; the threshold is an expert's call.
+**⚠️ HydroRIVERS segments are all treated as permanent water, and this now decides
+the result.** 45% of them average under 0.1 m³/s and 10% have zero mean discharge,
+so dry channels count as rivers. With them in, 8 of 11 species show ~0% high water
+stress (elephant mean 0.004), and a river is the chosen source for 57–91% of
+those species' records. `DIS_AV_CMS` / `ORD_STRA` could set reliability or a
+cutoff; the threshold is an expert's call. Settle it before publishing.
 
 ### Also worth knowing
 

@@ -1,4 +1,8 @@
 import geopandas as gpd
+import pandas as pd
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from shapely.geometry import LineString, Point, Polygon
 
 from wildlife_water_stress_atlas.analytics.overlap import add_distance_to_water
@@ -288,3 +292,80 @@ def test_add_distance_to_water_tolerates_a_layer_without_types():
 
     assert "distance_to_water" in result.columns
     assert result["water_type"].isna().all()
+
+
+# ---------------------------------------------------------------------------
+# add_distance_to_water(type_weights=...) — best USABLE source, not just nearest
+#
+# Usable = a type the species can access. Best = smallest distance / weight, the
+# effective distance ResourceStressor scores. Picking the raw nearest would let a
+# nearby poor source mask a good one, so ADDING water could raise stress.
+# ---------------------------------------------------------------------------
+
+
+def _water_at(**lon_by_type):
+    from shapely.geometry import Point
+
+    return gpd.GeoDataFrame({"water_type": list(lon_by_type)}, geometry=[Point(x, 0) for x in lon_by_type.values()], crs="EPSG:4326")
+
+
+def _animal():
+    from shapely.geometry import Point
+
+    return gpd.GeoDataFrame({"species": ["x"]}, geometry=[Point(0, 0)], crs="EPSG:4326")
+
+
+def test_inaccessible_water_is_never_selected():
+    from wildlife_water_stress_atlas.analytics.overlap import add_distance_to_water
+
+    out = add_distance_to_water(_animal(), _water_at(saline_lake=0.01, river=0.5), type_weights={"river": 1.0})
+    assert out["water_type"].iloc[0] == "river"
+
+
+def test_a_slightly_farther_dependable_source_beats_a_nearer_poor_one():
+    from wildlife_water_stress_atlas.analytics.overlap import add_distance_to_water
+
+    weights = {"river": 1.0, "pan": 0.4}
+    assert add_distance_to_water(_animal(), _water_at(pan=0.10, river=0.11), type_weights=weights)["water_type"].iloc[0] == "river"
+    # ...but not one that is farther than the discount is worth
+    assert add_distance_to_water(_animal(), _water_at(pan=0.10, river=0.30), type_weights=weights)["water_type"].iloc[0] == "pan"
+
+
+def test_best_source_distance_is_the_real_distance_not_the_effective_one():
+    from wildlife_water_stress_atlas.analytics.overlap import add_distance_to_water
+
+    water = _water_at(pan=0.1)
+    plain = add_distance_to_water(_animal(), water)["distance_to_water"].iloc[0]
+    assert add_distance_to_water(_animal(), water, type_weights={"pan": 0.4})["distance_to_water"].iloc[0] == pytest.approx(plain)
+
+
+def test_no_usable_water_in_the_layer_gives_no_distance():
+    from wildlife_water_stress_atlas.analytics.overlap import add_distance_to_water
+
+    out = add_distance_to_water(_animal(), _water_at(saline_lake=0.1), type_weights={"river": 1.0})
+    assert len(out) == 1
+    assert pd.isna(out["distance_to_water"].iloc[0])
+    assert pd.isna(out["water_type"].iloc[0])
+
+
+@given(
+    existing=st.dictionaries(st.sampled_from(["river", "pan", "wetland", "saline_lake"]), st.floats(0.01, 3), min_size=1),
+    added=st.tuples(st.sampled_from(["river", "pan", "wetland", "saline_lake"]), st.floats(0.01, 3)),
+)
+@settings(max_examples=40, deadline=None)
+def test_adding_water_never_raises_stress(existing, added):
+    from wildlife_water_stress_atlas.analytics.overlap import add_distance_to_water
+    from wildlife_water_stress_atlas.analytics.stress_engine import score_stressor
+    from wildlife_water_stress_atlas.analytics.stressors import FeatureProximity
+    from wildlife_water_stress_atlas.config.species import get_stressor_params
+
+    species = "Loxodonta africana"
+    weights = get_stressor_params(species, "water")["type_weights"]
+
+    def stress(water):
+        row = add_distance_to_water(_animal(), water, type_weights=weights).iloc[0]
+        return score_stressor(species, "water", FeatureProximity(row["distance_to_water"], row["water_type"]))
+
+    before = _water_at(**existing)
+    after = pd.concat([before, _water_at(**{added[0]: added[1]})], ignore_index=True)
+    assert stress(after) <= stress(before) + 1e-9

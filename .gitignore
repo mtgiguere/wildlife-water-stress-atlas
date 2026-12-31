@@ -29,6 +29,7 @@ pip-delete-this-directory.txt
 .coverage.*
 htmlcov/
 .pytest_cache/
+.hypothesis/
 
 # Type checkers
 
