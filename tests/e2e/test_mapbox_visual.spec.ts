@@ -43,13 +43,14 @@ const STRESS_PIXEL_THRESH = 90;
 // SwiftShader's full-canvas basemap dither (~750px). Injected via
 // map.getSource('stress-aggregate').setData(...) — the robust way to guard the
 // frontend without depending on gitignored dev data.
-function stressGrid(props) {
+function stressGrid(props, density = 1) {
+  const cols = 12 * density;
   return {
     type: 'FeatureCollection',
-    features: Array.from({ length: 156 }, (_, i) => ({
+    features: Array.from({ length: 156 * density * density }, (_, i) => ({
       type: 'Feature',
       properties: { species: 'Test', year: 2020, ...props },
-      geometry: { type: 'Point', coordinates: [31 + (i % 12) * 0.5, -5 + Math.floor(i / 12) * 0.45] },
+      geometry: { type: 'Point', coordinates: [31 + ((i % cols) * 0.5) / density, -5 + (Math.floor(i / cols) * 0.45) / density] },
     })),
   };
 }
@@ -328,6 +329,21 @@ test.describe('Mapbox app — WebGL visual smoke test', () => {
       expectNoDataGrey(m, v.view);
     });
   }
+
+  // POINTS colours by the categorical stress_level, null outside the water layer's
+  // extent (export_stress_scores). Zoom 7 because this source clusters up to 6;
+  // the denser grid makes up for fewer fixture points fitting on screen.
+  test('uncovered occurrences paint no-data grey in the POINTS view, not a stress colour', async ({ page }) => {
+    await page.evaluate((p) => map.jumpTo(p), { center: [33.75, -2.3], zoom: 7 });
+    await setLayerVisible(page, 'occurrences-glow', false);
+    const m = await measureUncoveredAgainstZero(page, {
+      source: 'occurrences',
+      dot: 'occurrences-dot',
+      zero: stressGrid({ stress_level: 'low' }, 2),
+      uncovered: stressGrid({ stress_level: null }, 2),
+    });
+    expectNoDataGrey(m, 'POINTS');
+  });
 
   test('per-stressor toggle recolors the STRESS dots', async ({ page }) => {
     await openStressViewWithFixture(page);

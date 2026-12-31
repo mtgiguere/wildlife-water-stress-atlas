@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import geopandas as gpd
+import pandas as pd
 import pytest
 from shapely.geometry import LineString, Point
 
@@ -24,7 +25,7 @@ from scripts.export_settlement_threats import compute_settlement_threats
 from scripts.export_stress import compute_species_stress
 from tests._scoring_oracle import water_stress_score
 from wildlife_water_stress_atlas.analytics.overlap import add_distance_to_water
-from wildlife_water_stress_atlas.config.species import SPECIES_CONFIG
+from wildlife_water_stress_atlas.config.species import SPECIES_CONFIG, get_stressor_params
 
 _FROG = "Hyperolius marmoratus"
 
@@ -326,6 +327,40 @@ def test_rescore_water_with_added_source_takes_nearer_distance_and_rescores():
     # row-aligned + schema preserved
     assert len(out) == 3
     assert list(out.columns) == ["species", "year", "distance_m", "stress_score", "stress_level", "geometry"]
+
+
+def test_rescore_keeps_uncovered_occurrences_unscored():
+    """Null distance = outside the water layer's extent. Neither NaN stress nor a
+    distance to an added Africa-only source may stand in for a measurement."""
+    from scripts.export_stress import rescore_water_with_added_source
+
+    stress = gpd.GeoDataFrame(
+        {"species": ["X"] * 2, "year": [2020] * 2, "distance_m": [500.0, None], "stress_score": [0.0, None], "stress_level": ["low", None]},
+        geometry=[Point(0, 0), Point(100, 50)],
+        crs="EPSG:4326",
+    )
+    out = rescore_water_with_added_source(stress, [900.0, 4e6], "Loxodonta africana")
+
+    assert out["stress_level"].iloc[0] == "low"
+    for col in ("distance_m", "stress_score", "stress_level"):
+        assert pd.isna(out[col].iloc[1])
+
+
+def test_rescore_scores_each_occurrence_by_its_nearest_sources_type():
+    from scripts.export_stress import rescore_water_with_added_source
+
+    sci = "Loxodonta africana"
+    stress = gpd.GeoDataFrame(
+        {"distance_m": [60_000.0, 90_000.0], "water_type": ["pan", "pan"], "stress_score": [0.0] * 2, "stress_level": ["low"] * 2},
+        geometry=[Point(0, 0), Point(1, 1)],
+        crs="EPSG:4326",
+    )
+    out = rescore_water_with_added_source(stress, [90_000.0, 60_000.0], sci, added_water_type="river")
+
+    assert list(out["water_type"]) == ["pan", "river"]
+    weights = get_stressor_params(sci, "water")["type_weights"]
+    pan, river = out["stress_score"]
+    assert pan == pytest.approx(river * weights["river"] / weights["pan"])
 
 
 def test_rescore_water_with_added_source_rejects_length_mismatch():

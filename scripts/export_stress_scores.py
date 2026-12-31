@@ -17,6 +17,8 @@ OUTPUT:
     apps/mapbox/data/stress_scores_gbif_{species}.geojson
     Format: GeoJSON FeatureCollection with stress_score (0-1) and
             stress_level (low/moderate/high) properties per occurrence.
+            Both, plus distance_m and water_type, are null where the
+            occurrence lies outside the water layer's extent (no data).
 
 ARCHITECTURE NOTE:
 ------------------
@@ -32,6 +34,7 @@ import os
 from pathlib import Path
 
 import geopandas as gpd
+import pandas as pd
 from sqlalchemy import create_engine
 
 from wildlife_water_stress_atlas.analytics.scoring import classify_stress_level
@@ -46,23 +49,60 @@ DB_URL = os.environ.get(
     "postgresql://postgres:atlas123@127.0.0.1:5433/wildlife_atlas",
 )
 
+# `covered` is the SQL form of overlap.within_layer_extent (an integration test
+# holds the two together). LEFT JOIN so an empty water table yields uncovered
+# occurrences rather than silently dropping every row.
 KNN_QUERY = """
+    WITH extent AS (
+        SELECT ST_SetSRID(ST_Extent(geometry)::geometry, 4326) AS box
+        FROM water_sources
+    )
     SELECT
         o.species,
         o.year,
+        o.month,
         o.geometry,
+        w.water_type,
+        COALESCE(ST_Intersects(o.geometry, extent.box), FALSE) AS covered,
         ST_Distance(
             o.geometry::geography,
             w.geometry::geography
         ) AS distance_m
     FROM {table} o
-    CROSS JOIN LATERAL (
-        SELECT geometry
+    CROSS JOIN extent
+    LEFT JOIN LATERAL (
+        SELECT geometry, water_type
         FROM water_sources
         ORDER BY o.geometry <-> geometry
         LIMIT 1
-    ) w
+    ) w ON TRUE
 """
+
+
+def score_water(occurrences: gpd.GeoDataFrame, scientific_name: str) -> gpd.GeoDataFrame:
+    """
+    Score KNN_QUERY rows for water stress. Pure computation, no database.
+
+    Water is a RESOURCE, so an occurrence outside the water layer must not be
+    scored: the distance to wherever the data stops would read as maximum
+    scarcity. Those rows get null distance, type, score and level instead.
+
+    Args:
+        occurrences: Rows with distance_m, water_type and covered columns
+        scientific_name: Species scientific name (must be in SPECIES_CONFIG)
+
+    Returns:
+        Copy of occurrences with stress_score and stress_level columns added
+    """
+    out = occurrences.copy()
+    covered = out["covered"].astype(bool)
+    out["distance_m"] = out["distance_m"].astype(float).where(covered)
+    out["water_type"] = out["water_type"].astype(object).where(covered, None)
+
+    scores = [score_stressor(scientific_name, "water", FeatureProximity(d, t) if c else None) for d, t, c in zip(out["distance_m"], out["water_type"], covered, strict=True)]
+    out["stress_score"] = pd.Series(scores, index=out.index, dtype=float)
+    out["stress_level"] = pd.Series([None if s is None else classify_stress_level(s) for s in scores], index=out.index, dtype=object)
+    return out
 
 
 def compute_stress_scores(engine, scientific_name: str) -> gpd.GeoDataFrame:
@@ -77,17 +117,15 @@ def compute_stress_scores(engine, scientific_name: str) -> gpd.GeoDataFrame:
         scientific_name: Species scientific name (must be in SPECIES_CONFIG)
 
     Returns:
-        GeoDataFrame with distance_m, stress_score, stress_level columns added
+        GeoDataFrame with distance_m, water_type, stress_score and stress_level
+        columns (all null where the water layer has no coverage)
     """
     table = f"occurrences_{scientific_name.lower().replace(' ', '_')}"
     query = KNN_QUERY.format(table=table)
 
     gdf = gpd.read_postgis(query, engine, geom_col="geometry")
 
-    gdf["stress_score"] = gdf["distance_m"].apply(lambda d: score_stressor(scientific_name, "water", FeatureProximity(d, None)))
-    gdf["stress_level"] = gdf["stress_score"].apply(classify_stress_level)
-
-    return gdf
+    return score_water(gdf, scientific_name)
 
 
 def export_stress_scores(engine, scientific_name: str, output_path: Path) -> None:
@@ -103,7 +141,7 @@ def export_stress_scores(engine, scientific_name: str, output_path: Path) -> Non
 
     gdf = compute_stress_scores(engine, scientific_name)
 
-    cols = [c for c in [*OCCURRENCE_COLS, "distance_m", "stress_score", "stress_level"] if c in gdf.columns]
+    cols = [c for c in [*OCCURRENCE_COLS, "distance_m", "water_type", "stress_score", "stress_level"] if c in gdf.columns]
     gdf[cols + ["geometry"]].to_file(output_path, driver="GeoJSON")
 
 

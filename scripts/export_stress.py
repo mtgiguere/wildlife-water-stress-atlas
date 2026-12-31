@@ -47,6 +47,7 @@ def rescore_water_with_added_source(
     stress_scores: gpd.GeoDataFrame,
     added_distance_m,
     species: str,
+    added_water_type: str | None = None,
 ) -> gpd.GeoDataFrame:
     """
     Fold an ADDITIONAL accessible water source into an existing per-occurrence
@@ -59,6 +60,11 @@ def rescore_water_with_added_source(
     without reloading the whole water stack — and it preserves the occurrence
     alignment those files already share with roads/settlements.
 
+    Each occurrence is weighted by the type of whichever source is nearer:
+    added_water_type for the new source, the table's water_type (if present) for
+    the existing one. A null distance_m means the occurrence is outside the water
+    layer's extent; it stays unscored.
+
     Raises:
         ValueError: if added_distance_m isn't the same length as stress_scores.
     """
@@ -67,9 +73,16 @@ def rescore_water_with_added_source(
         raise ValueError(f"added_distance_m length {len(added)} != stress_scores length {len(stress_scores)}")
 
     out = stress_scores.copy()
-    out["distance_m"] = np.minimum(out["distance_m"].to_numpy(dtype=float), added)
-    out["stress_score"] = [score_stressor(species, "water", FeatureProximity(float(d), None)) for d in out["distance_m"]]
-    out["stress_level"] = out["stress_score"].apply(classify_stress_level)
+    current = out["distance_m"].to_numpy(dtype=float)
+    types = out["water_type"].tolist() if "water_type" in out.columns else [None] * len(out)
+    types = [added_water_type if new < old else kind for new, old, kind in zip(added, current, types, strict=True)]  # NaN `old` never matches
+
+    out["distance_m"] = np.minimum(current, added)  # NaN (uncovered) propagates
+    if "water_type" in out.columns:
+        out["water_type"] = types
+    scores = [None if np.isnan(d) else score_stressor(species, "water", FeatureProximity(float(d), t)) for d, t in zip(out["distance_m"], types, strict=True)]
+    out["stress_score"] = scores
+    out["stress_level"] = [None if s is None else classify_stress_level(s) for s in scores]
     return out
 
 

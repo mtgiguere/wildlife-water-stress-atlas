@@ -18,22 +18,12 @@ const TIER_LABELS = {
 };
 
 // Stress level color palette
-// low = green, moderate = yellow, high = red, fallback = cyan
+// low = green, moderate = yellow, high = red
 const STRESS_COLORS = {
   low:      '#00C87A',
   moderate: '#FFB800',
   high:     '#FF5A3C',
-  fallback: '#00C4FF',
 };
-
-// Mapbox match expression — maps stress_level property to color
-const STRESS_COLOR_EXPR = [
-  'match', ['get', 'stress_level'],
-  'low',      STRESS_COLORS.low,
-  'moderate', STRESS_COLORS.moderate,
-  'high',     STRESS_COLORS.high,
-  STRESS_COLORS.fallback,
-];
 
 // Neutral grey — reserved for genuine NO DATA / no coverage: an occurrence outside
 // a layer's extent carries a null score, which is not the same as zero stress.
@@ -41,6 +31,16 @@ const STRESS_COLOR_EXPR = [
 // colourless so it never reads as a point on the green→red ramp. NOT used for a
 // real zero-stress value: a 0 reads green (see stressRamp below).
 const NO_DATA_COLOR = '#8F9BA6';
+
+// Mapbox match expression — maps stress_level property to color (POINTS view).
+// A null level = outside the water layer's extent → the NO DATA fallback.
+const STRESS_COLOR_EXPR = [
+  'match', ['get', 'stress_level'],
+  'low',      STRESS_COLORS.low,
+  'moderate', STRESS_COLORS.moderate,
+  'high',     STRESS_COLORS.high,
+  NO_DATA_COLOR,
+];
 
 // Road threat colour — continuous 0–1 road_threat_score on the same green→red
 // ramp as stress (0 = green so every occurrence is visible). Null = out of the
@@ -287,12 +287,13 @@ function stressLevelLabel(level) {
   if (level === 'low')      return `<span style="color:${STRESS_COLORS.low}">● LOW</span>`;
   if (level === 'moderate') return `<span style="color:${STRESS_COLORS.moderate}">● MODERATE</span>`;
   if (level === 'high')     return `<span style="color:${STRESS_COLORS.high}">● HIGH</span>`;
-  return '—';
+  // null = outside the water layer's extent: no measurement, not low stress.
+  return `<span style="color:${NO_DATA_COLOR}">● NO DATA</span>`;
 }
 
 function showTooltip(e, props) {
   const cfg = speciesConfig[currentSpecies] || {};
-  const distKm = props.distance_m ? (props.distance_m / 1000).toFixed(1) + ' km' : '—';
+  const distKm = props.distance_m != null ? (props.distance_m / 1000).toFixed(1) + ' km' : '—';
   tooltip.innerHTML = `
     <strong>${cfg.emoji || ''} ${props.species || cfg.common_name || currentSpecies}</strong><br>
     Year: ${props.year || '—'}<br>
