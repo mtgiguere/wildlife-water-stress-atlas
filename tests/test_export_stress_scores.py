@@ -12,6 +12,7 @@ Integration tests (marked) hit real PostGIS.
 FUNCTION COVERAGE:
 ------------------
 - compute_stress_scores(engine, scientific_name)   — KNN query → GeoDataFrame with stress cols
+- score_water(occurrences, scientific_name)        — pure scoring step (coverage + type weights)
 - export_stress_scores(engine, scientific_name, output_path) — writes enriched GeoJSON
 - export_all_stress_scores(engine, output_dir)     — orchestrates all species
 - main()                                           — entry point
@@ -22,6 +23,8 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import geopandas as gpd
+import pandas as pd
+import pytest
 from shapely.geometry import Point
 
 from wildlife_water_stress_atlas.config.species import SPECIES_CONFIG, get_stressor_params
@@ -38,6 +41,8 @@ def make_mock_stress_gdf(n=3):
             "species": ["Loxodonta africana"] * n,
             "year": [2020] * n,
             "distance_m": [5000.0, 150000.0, 300000.0],
+            "water_type": ["river"] * n,
+            "covered": [True] * n,
         },
         geometry=[Point(20 + i, -10) for i in range(n)],
         crs="EPSG:4326",
@@ -104,7 +109,7 @@ def test_compute_stress_scores_low_distance_gives_low_stress():
 
     mock_engine = MagicMock()
     mock_gdf = gpd.GeoDataFrame(
-        {"species": ["Loxodonta africana"], "year": [2020], "distance_m": [1000.0]},
+        {"species": ["Loxodonta africana"], "year": [2020], "distance_m": [1000.0], "water_type": ["river"], "covered": [True]},
         geometry=[Point(20, -10)],
         crs="EPSG:4326",
     )
@@ -122,7 +127,7 @@ def test_compute_stress_scores_high_distance_gives_high_stress():
     mock_engine = MagicMock()
     threshold = get_stressor_params("Loxodonta africana", "water")["threshold_m"]
     mock_gdf = gpd.GeoDataFrame(
-        {"species": ["Loxodonta africana"], "year": [2020], "distance_m": [float(threshold)]},
+        {"species": ["Loxodonta africana"], "year": [2020], "distance_m": [float(threshold)], "water_type": ["river"], "covered": [True]},
         geometry=[Point(20, -10)],
         crs="EPSG:4326",
     )
@@ -141,13 +146,132 @@ def test_compute_stress_scores_works_for_all_species():
 
     for scientific_name in SPECIES_CONFIG:
         mock_gdf = gpd.GeoDataFrame(
-            {"species": [scientific_name], "year": [2020], "distance_m": [1000.0]},
+            {"species": [scientific_name], "year": [2020], "distance_m": [1000.0], "water_type": ["river"], "covered": [True]},
             geometry=[Point(20, -10)],
             crs="EPSG:4326",
         )
         with patch("scripts.export_stress_scores.gpd.read_postgis", return_value=mock_gdf):
             result = compute_stress_scores(mock_engine, scientific_name)
         assert "stress_score" in result.columns
+
+
+# ---------------------------------------------------------------------------
+# score_water() — coverage + source dependability
+#
+# Water is a RESOURCE, so scoring an occurrence the layer does not cover is worse
+# than an invented zero: the huge distance inverts into MAXIMUM scarcity.
+# ---------------------------------------------------------------------------
+
+
+def knn_rows(distance_m, water_type, covered, species="Loxodonta africana"):
+    """Rows as KNN_QUERY returns them."""
+    n = len(distance_m)
+    return gpd.GeoDataFrame(
+        {"species": [species] * n, "year": [2020] * n, "month": [7] * n, "distance_m": distance_m, "water_type": water_type, "covered": covered},
+        geometry=[Point(20 + i, -10) for i in range(n)],
+        crs="EPSG:4326",
+    )
+
+
+def test_uncovered_occurrence_is_unscored_not_maximum_scarcity():
+    from scripts.export_stress_scores import score_water
+
+    out = score_water(knn_rows([5_000.0, 4_000_000.0], ["river", "river"], [True, False]), "Loxodonta africana")
+
+    assert out["stress_level"].iloc[0] == "low"
+    for col in ("distance_m", "water_type", "stress_score", "stress_level"):
+        assert pd.isna(out[col].iloc[1]), f"{col} must be null out of extent"
+        assert pd.notna(out[col].iloc[0]), f"{col} must survive in extent"
+
+
+def test_all_uncovered_species_is_entirely_unscored():
+    from scripts.export_stress_scores import score_water
+
+    out = score_water(knn_rows([4e6, 5e6], ["river", "river"], [False, False]), "Xenopus laevis")
+
+    assert out["stress_score"].isna().all()
+    assert out["stress_level"].isna().all()
+
+
+def test_empty_water_table_leaves_everything_unscored():
+    """LEFT JOIN LATERAL yields null distance/type when water_sources is empty."""
+    from scripts.export_stress_scores import score_water
+
+    out = score_water(knn_rows([None, None], [None, None], [False, False]), "Loxodonta africana")
+
+    assert len(out) == 2
+    assert out["stress_score"].isna().all()
+
+
+def test_score_water_accepts_no_occurrences():
+    from scripts.export_stress_scores import score_water
+
+    assert len(score_water(knn_rows([], [], []), "Loxodonta africana")) == 0
+
+
+def test_water_type_weight_reaches_the_score():
+    """An elephant's pan (0.4) is a less dependable source than a river (1.0)."""
+    from scripts.export_stress_scores import score_water
+
+    out = score_water(knn_rows([60_000.0, 60_000.0], ["river", "pan"], [True, True]), "Loxodonta africana")
+
+    params = get_stressor_params("Loxodonta africana", "water")
+    river, pan = out["stress_score"]
+    assert pan == pytest.approx(river * params["type_weights"]["river"] / params["type_weights"]["pan"])
+
+
+def test_score_water_matches_compute_species_stress():
+    """Cross-seam: the POINTS and STRESS views must agree on the same measurement."""
+    from scripts.export_stress_scores import score_water
+    from wildlife_water_stress_atlas.analytics.stress_engine import score_species_stress
+    from wildlife_water_stress_atlas.analytics.stressors import FeatureProximity
+
+    for species in SPECIES_CONFIG:
+        out = score_water(knn_rows([1_500.0], ["permanent_water"], [True], species), species)
+        engine = score_species_stress(species, {"water": FeatureProximity(1_500.0, "permanent_water")})
+        assert out["stress_score"].iloc[0] == pytest.approx(engine.breakdown["water"].value)
+
+
+def test_export_writes_json_null_and_all_columns(tmp_path):
+    """The frontend gates on null, so uncovered must reach disk as null (not NaN or missing)."""
+    from scripts.export_stress_scores import export_stress_scores
+
+    rows = knn_rows([5_000.0, 4e6], ["river", "river"], [True, False])
+    path = tmp_path / "out.geojson"
+    with patch("scripts.export_stress_scores.gpd.read_postgis", return_value=rows):
+        export_stress_scores(MagicMock(), "Loxodonta africana", path)
+
+    covered, uncovered = (f["properties"] for f in json.loads(path.read_text())["features"])
+    assert set(covered) == {"species", "year", "month", "distance_m", "water_type", "stress_score", "stress_level"}
+    assert covered["month"] == 7
+    for key in ("distance_m", "water_type", "stress_score", "stress_level"):
+        assert uncovered[key] is None
+
+
+def test_knn_query_selects_every_occurrence_column():
+    """The export keeps whichever OCCURRENCE_COLS exist, so one missing here vanishes silently."""
+    from scripts.export_stress_scores import KNN_QUERY
+    from wildlife_water_stress_atlas.ingest.gbif import OCCURRENCE_COLS
+
+    for col in OCCURRENCE_COLS:
+        assert f"o.{col}" in KNN_QUERY
+
+
+@pytest.mark.integration
+def test_real_postgis_coverage_matches_within_layer_extent():
+    """The SQL extent test must agree with the Python one the other exports use."""
+    from sqlalchemy import create_engine
+
+    from scripts.export_stress_scores import DB_URL, KNN_QUERY
+    from wildlife_water_stress_atlas.analytics.overlap import within_layer_extent
+
+    engine = create_engine(DB_URL)
+    rows = gpd.read_postgis(KNN_QUERY.format(table="occurrences_xenopus_laevis"), engine, geom_col="geometry")
+    water = gpd.read_postgis("SELECT geometry FROM water_sources", engine, geom_col="geometry")
+
+    assert rows["covered"].any() and not rows["covered"].all()
+    assert rows["covered"].tolist() == within_layer_extent(rows, water).tolist()
+    assert rows["water_type"].notna().all()
 
 
 # ---------------------------------------------------------------------------

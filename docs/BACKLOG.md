@@ -75,16 +75,24 @@ data for.**
       instead of `|| 0` → NONE, both legends have the No-data swatch. Side
       effect: `build_stress_from_scores`' docstring claim ("identical to
       compute_species_stress") is now true for roads/settlements.
-- [ ] **POINTS (water) view has the same gap, and misses fix #5 too.**
-      `export_stress_scores.py` (PostGIS KNN → `stress_scores_gbif_*`, which the
-      POINTS view loads) scores every occurrence, and for a RESOURCE that is
-      worse than an invented zero: out of extent it inverts into *maximum
-      scarcity* (water is 81.7% covered; clawed frog 32.1%). It also passes
-      `FeatureProximity(d, None)` — no `water_type`, so the type-weight fix
-      never reaches this view. Needs: coverage (ST_Extent of `water_sources`,
-      or split the scoring out of `compute_stress_scores` into a pure,
-      testable step), carry `water_type` from the KNN join, null → NO DATA in
-      `STRESS_COLOR_EXPR`/`showTooltip`. Do before the regenerate.
+- [x] **POINTS (water) view no longer scores occurrences outside the water layer**
+      (branch `fix/points-water-coverage`). For a RESOURCE the gap was worse than
+      an invented zero: it inverted into *maximum scarcity*. `KNN_QUERY` now
+      returns `covered` (SQL form of `within_layer_extent`; an integration test
+      holds the two together), `water_type` and `month`; the pure `score_water`
+      nulls uncovered rows and applies type weights.
+      `rescore_water_with_added_source` keeps nulls null and weights by the nearer
+      source's type. Frontend: null level → NO DATA grey (was cyan), tooltip and
+      legend say so, and a 0 m distance reads "0.0 km" instead of "—".
+      Measured share at high water stress, before → after (of covered):
+      flamingo 41.2% → 14.7%, clawed frog 85.1% → 55.3%.
+- [ ] **Load HydroRIVERS into the water layer BEFORE regenerating.** PostGIS
+      `water_sources` (= `water_africa_simplified.gpkg`) has only 688 river
+      features. The 2026-07 exports got HydroRIVERS via a one-off
+      `rescore_water_with_added_source` run that no script reproduces, so
+      re-running `export_stress_scores.py` today brings back the false red it
+      fixed: croc 0.2% → 54.4% high, hippo 3.5% → 51.3%. `export_stress.py` reads
+      the same gpkg and has the same problem.
 
 ### 🟡 Open expert decision (do not guess — see ResourceStressor docstring)
 
