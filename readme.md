@@ -219,6 +219,12 @@ python scripts/fetch_road_data.py
 python scripts/export_road_threats.py
 python scripts/export_settlement_threats.py
 
+# Build the water layer stress is scored against (existing water + HydroRIVERS),
+# load it into PostGIS, then export water stress for the POINTS view
+python scripts/build_scoring_water.py
+python scripts/load_postgis.py
+python scripts/export_stress_scores.py
+
 # Run the Mapbox app
 cd apps/mapbox && python -m http.server 3000
 
@@ -232,11 +238,13 @@ python scripts/plot_elephants.py
 Data files are not committed to git (too large). Required files:
 - `data/raw/water/glwd/GLWD_v2_0_main_class.tif` — HydroSHEDS GLWD v2
 - `data/raw/water/rivers/ne_10m_rivers_lake_centerlines_scale_rank.shp` — Natural Earth rivers
+- `data/raw/water/rivers/HydroRIVERS_v10_af.gdb` — HydroSHEDS HydroRIVERS, Africa (scoring)
 - `data/raw/countries/ne_110m_admin_0_countries.shp` — Natural Earth countries (choropleth)
 - `data/raw/water/jrc_gsw/` — JRC Global Surface Water tiles (Africa)
 - `data/processed/gbif_*.gpkg` — cached GBIF records per species (built by prefetch_gbif.py)
 - `data/processed/water_africa.gpkg` — cached water layer (built on first run)
 - `data/processed/water_africa_simplified.gpkg` — browser-optimized water layer (built on first run)
+- `data/processed/water_scoring.gpkg` — water layer used for scoring (built by build_scoring_water.py)
 - `data/raw/threats/africa_roads.gpkg` — merged OSM major roads (built by fetch_road_data.py)
 - `data/raw/threats/africa_settlements.gpkg` — merged OSM settlements (built by fetch_road_data.py, same pass)
 

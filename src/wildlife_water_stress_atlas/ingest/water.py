@@ -56,6 +56,7 @@ import logging
 import warnings
 from abc import ABC, abstractmethod
 from enum import Enum
+from pathlib import Path
 
 import geopandas as gpd
 import numpy as np
@@ -66,6 +67,10 @@ from rasterio.crs import CRS
 from shapely.geometry import box, shape
 
 logger = logging.getLogger(__name__)
+
+# The layer stress is scored against, built by scripts/build_scoring_water.py.
+# Every scoring path must read this one, or the map views disagree about water.
+SCORING_WATER_PATH = Path("data/processed/water_scoring.gpkg")
 
 
 # ---------------------------------------------------------------------------

@@ -60,6 +60,8 @@ data/raw/*
 data/interim/*
 data/processed/*
 !data/processed/*.gpkg
+# Derived by scripts/build_scoring_water.py (1.6M features)
+data/processed/water_scoring*.gpkg
 !data/processed/.gitkeep
 
 # Keep folder structure

@@ -33,6 +33,7 @@ from wildlife_water_stress_atlas.analytics.stressors import FeatureProximity, Sc
 from wildlife_water_stress_atlas.config.species import SPECIES_CONFIG
 from wildlife_water_stress_atlas.ingest.gbif import OCCURRENCE_COLS
 from wildlife_water_stress_atlas.ingest.threats import load_all_threats
+from wildlife_water_stress_atlas.ingest.water import SCORING_WATER_PATH
 
 # Bounding box covering continental Africa (lon_min, lat_min, lon_max, lat_max)
 AFRICA_BBOX = (-20.0, -35.0, 55.0, 38.0)
@@ -142,7 +143,7 @@ def build_stress_from_scores(
 
 # Default input/output locations (match the other export scripts).
 DEFAULT_DATA_DIR = Path("data/processed")
-DEFAULT_WATER_PATH = Path("data/processed/water_africa_simplified.gpkg")
+DEFAULT_WATER_PATH = SCORING_WATER_PATH
 DEFAULT_ROADS_PATH = Path("data/raw/threats/africa_roads.gpkg")
 DEFAULT_SETTLEMENTS_PATH = Path("data/raw/threats/africa_settlements.gpkg")
 DEFAULT_OUTPUT_DIR = Path("apps/mapbox/data")
