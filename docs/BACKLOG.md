@@ -86,13 +86,22 @@ data for.**
       legend say so, and a 0 m distance reads "0.0 km" instead of "—".
       Measured share at high water stress, before → after (of covered):
       flamingo 41.2% → 14.7%, clawed frog 85.1% → 55.3%.
-- [ ] **Load HydroRIVERS into the water layer BEFORE regenerating.** PostGIS
-      `water_sources` (= `water_africa_simplified.gpkg`) has only 688 river
-      features. The 2026-07 exports got HydroRIVERS via a one-off
-      `rescore_water_with_added_source` run that no script reproduces, so
-      re-running `export_stress_scores.py` today brings back the false red it
-      fixed: croc 0.2% → 54.4% high, hippo 3.5% → 51.3%. `export_stress.py` reads
-      the same gpkg and has the same problem.
+- [x] **HydroRIVERS is part of the scoring water layer** (branch
+      `feat/hydrorivers-water-layer`). `scripts/build_scoring_water.py` writes
+      `data/processed/water_scoring.gpkg` (base + 1.5M HydroRIVERS segments,
+      gitignored); `load_postgis.py` and `export_stress.py` both read it, so POINTS
+      and STRESS score against the same water. The 2026-07 HydroRIVERS run was a
+      one-off no script reproduced; without it croc reads 54% high and hippo 51%.
+      Scoring no longer reads `water_africa_simplified.gpkg` directly: that is the
+      browser display layer. Measured with all fixes: croc and hippo 0.1% high,
+      flamingo 12.1%, clawed frog 13.5%, reed frog 41.2%.
+      Next: re-fetch GBIF, reload its tables, regenerate.
+- [ ] **Scoring still ignores wetlands, floodplains and pans.** The base layer is
+      the simplified display file, which drops all 826k of the full
+      `water_africa.gpkg`'s seasonal features and keeps only `permanent_water` and
+      `river`. So the per-type weights for pan/wetland/floodplain never apply, and
+      wetland species (reed frog, 41.2%) probably read too high. Decide before
+      regenerating: switch `BASE_WATER_PATH` to the full layer?
 
 ### 🟡 Open expert decision (do not guess — see ResourceStressor docstring)
 
@@ -106,6 +115,11 @@ form moves it 0.100 → 0.120 and keeps the zero-stress share at 0.1%.
 for that is the per-feature `permanence` / `months_water` the water schema
 already carries (and still does not use), not a per-type weight that also
 encodes suitability. An ecologist should decide.
+
+**HydroRIVERS segments are all treated as permanent water.** 45% of them average
+under 0.1 m³/s and 10% have zero mean discharge, so dry channels count as rivers
+and arid-zone stress may read too low. `DIS_AV_CMS` / `ORD_STRA` are in the source
+data and could set reliability or a cutoff; the threshold is an expert's call.
 
 ### Also worth knowing
 

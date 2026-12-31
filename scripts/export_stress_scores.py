@@ -46,7 +46,7 @@ from wildlife_water_stress_atlas.utils.generic_threader import GenericThreader
 
 DB_URL = os.environ.get(
     "WILDLIFE_ATLAS_DB_URL",
-    "postgresql://postgres:atlas123@127.0.0.1:5433/wildlife_atlas",
+    "postgresql+psycopg2://postgres:atlas123@127.0.0.1:5433/wildlife_atlas",
 )
 
 # `covered` is the SQL form of overlap.within_layer_extent (an integration test
