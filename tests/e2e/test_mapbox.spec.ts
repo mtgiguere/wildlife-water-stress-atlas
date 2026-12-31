@@ -379,6 +379,26 @@ test.describe('Wildlife Water Stress Atlas — Mapbox App', () => {
     });
   }
 
+  test('the POINTS tooltip says NO DATA for an occurrence outside the water layer', async ({ page }) => {
+    await page.evaluate((p) => {
+      // eslint-disable-next-line no-undef
+      showTooltip({ originalEvent: { clientX: 20, clientY: 20 } }, p);
+    }, { species: 'Test', year: 2020, distance_m: null, water_type: null, stress_score: null, stress_level: null });
+    await expect(page.locator('#tooltip')).toContainText('NO DATA');
+  });
+
+  test('the POINTS tooltip shows a zero distance as 0.0 km, not as missing', async ({ page }) => {
+    await page.evaluate((p) => {
+      // eslint-disable-next-line no-undef
+      showTooltip({ originalEvent: { clientX: 20, clientY: 20 } }, p);
+    }, { species: 'Test', year: 2020, distance_m: 0, stress_score: 0, stress_level: 'low' });
+    await expect(page.locator('#tooltip')).toContainText('0.0 km');
+  });
+
+  test('the water stress legend explains the no-data colour', async ({ page }) => {
+    await expect(page.locator('#legend-stress')).toContainText('No data');
+  });
+
   test('the cumulative-stress legend explains the no-data colour', async ({ page }) => {
     await page.locator('.view-btn', { hasText: 'STRESS' }).click();
     await expect(page.locator('#legend-aggregate')).toContainText('No data');
