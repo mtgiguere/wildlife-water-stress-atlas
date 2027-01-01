@@ -113,7 +113,7 @@ PostGIS KNN stress score pipeline:
 
 **`scripts/fetch_road_data.py`**
 Downloads OSM road data for African countries from Geofabrik (free `.gpkg.zip`, no API key) and merges a single `data/raw/threats/africa_roads.gpkg`.
-- `get_geofabrik_url(slug)`, `download_gpkg_zip(url)`, `extract_roads_from_zip(zip_bytes)` (reads the `gis_osm_roads_free` layer, renames `fclass`→`highway`), `fetch_country_roads(slug)`, `fetch_all_road_data(output_path, countries)`.
+- `get_geofabrik_url(slug)`, `download_gpkg_zip(url)`, `extract_roads_from_zip(zip_bytes)` (reads the `gis_osm_roads_free` layer, renames `fclass`→`highway`), `fetch_country_osm(slug)`, `fetch_all_osm_data(roads_output_path, settlements_output_path, countries)`.
 - Filters to `MAJOR_HIGHWAY_TAGS` (motorway/trunk/primary/secondary/tertiary + links) at fetch time — footpaths/tracks are ~90%+ of OSM volume and negligible threat under the nearest-road model. `TARGET_COUNTRIES` = 26 African nations covering the species ranges. Result: **435,446 major-road segments**.
 
 **`scripts/export_road_threats.py`**

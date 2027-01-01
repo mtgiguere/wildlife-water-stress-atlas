@@ -12,7 +12,8 @@ Downloads .gpkg.zip files from Geofabrik — plain HTTPS, no API key,
 no rate limits, designed for bulk download. Extracts the lines layer
 from each, filters to KNOWN_ROAD_CLASSES, and merges into one GPKG.
 
-Re-run to refresh the road network snapshot.
+Re-run to refresh the road network snapshot. If any country fails, the run stops
+with an error and the existing files are kept.
 
 NOTE ON HISTORICAL ACCURACY:
 -----------------------------
@@ -24,7 +25,9 @@ This is a known limitation — see docs/ for discussion.
 """
 
 import io
+import os
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -66,13 +69,15 @@ SETTLEMENT_PLACE_TAGS = {
 }
 
 GEOFABRIK_BASE = "https://download.geofabrik.de/africa"
+FETCH_ATTEMPTS = 3
+RETRY_WAIT_S = 20
 
 DEFAULT_OUTPUT_PATH = Path("data/raw/threats/africa_roads.gpkg")
 DEFAULT_SETTLEMENTS_OUTPUT_PATH = Path("data/raw/threats/africa_settlements.gpkg")
 
 # Countries covering the geographic ranges of all 11 species.
 # Slugs match Geofabrik's Africa sub-region URL scheme.
-# Failed downloads are skipped gracefully — add or remove slugs as needed.
+# Every one must download, or nothing is written — see fetch_all_osm_data.
 TARGET_COUNTRIES = [
     "kenya",
     "tanzania",
@@ -171,30 +176,31 @@ def _read_layer_from_zip(zip_bytes: bytes, layer: str) -> gpd.GeoDataFrame:
 
     Returns:
         GeoDataFrame with all columns from the layer (native CRS), or an empty
-        EPSG:4326 GeoDataFrame if the zip is malformed or the layer is empty.
+        EPSG:4326 GeoDataFrame if the layer has no rows.
+
+    Raises:
+        Exception: If the zip, GPKG, layer or class column cannot be read. An
+                   unreadable country must never look like one with no features.
     """
-    _empty = gpd.GeoDataFrame(geometry=gpd.GeoSeries([], crs="EPSG:4326"))
+    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+        gpkg_names = [n for n in zf.namelist() if n.endswith(".gpkg")]
+        if not gpkg_names:
+            raise ValueError(f"no .gpkg in the download, only {zf.namelist()}")
+
+        with tempfile.NamedTemporaryFile(suffix=".gpkg", delete=False) as f:
+            f.write(zf.read(gpkg_names[0]))
+            temp_path = Path(f.name)
 
     try:
-        with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
-            gpkg_names = [n for n in zf.namelist() if n.endswith(".gpkg")]
-            if not gpkg_names:
-                return _empty
+        gdf = gpd.read_file(temp_path, layer=layer)
+    finally:
+        temp_path.unlink(missing_ok=True)
 
-            with tempfile.NamedTemporaryFile(suffix=".gpkg", delete=False) as f:
-                f.write(zf.read(gpkg_names[0]))
-                temp_path = Path(f.name)
-
-        try:
-            gdf = gpd.read_file(temp_path, layer=layer)
-        finally:
-            temp_path.unlink(missing_ok=True)
-
-        return _empty if gdf.empty else gdf
-
-    except Exception as e:
-        print(f"  Warning: could not extract layer '{layer}' from zip: {e}")
-        return _empty
+    if gdf.empty:
+        return _empty_gdf()
+    if _FCLASS_COL not in gdf.columns:
+        raise ValueError(f"layer {layer!r} has no {_FCLASS_COL!r} column, only {list(gdf.columns)}")
+    return gdf
 
 
 def extract_roads_from_zip(zip_bytes: bytes) -> gpd.GeoDataFrame:
@@ -202,7 +208,7 @@ def extract_roads_from_zip(zip_bytes: bytes) -> gpd.GeoDataFrame:
     Extract the roads layer from a Geofabrik GPKG zip.
 
     Reads the gis_osm_roads_free layer and renames its 'fclass' column to
-    'highway' so the rest of the pipeline (OSM_HIGHWAY_MAP, fetch_country_roads)
+    'highway' so the rest of the pipeline (OSM_HIGHWAY_MAP, fetch_country_osm)
     is transparent to the free vs full GPKG format difference.
 
     Args:
@@ -273,31 +279,6 @@ def _filter_settlements(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     return gdf[cols].copy().to_crs(epsg=4326)
 
 
-def fetch_country_roads(country_slug: str) -> gpd.GeoDataFrame:
-    """
-    Download, extract, and filter roads for one country.
-
-    Downloads the Geofabrik GPKG, reads the roads layer, and returns only
-    the major road segments whose highway tag is in MAJOR_HIGHWAY_TAGS
-    (dropping residential, service, track, path, footway, etc.).
-
-    Args:
-        country_slug: Geofabrik Africa sub-region slug (e.g. "kenya").
-
-    Returns:
-        GeoDataFrame with geometry and highway columns in EPSG:4326,
-        or an empty GeoDataFrame if the download or extraction fails.
-    """
-    url = get_geofabrik_url(country_slug)
-    try:
-        zip_bytes = download_gpkg_zip(url)
-    except Exception as e:
-        print(f"  Warning: could not download {country_slug}: {e}")
-        return _empty_gdf()
-
-    return _filter_major_roads(extract_roads_from_zip(zip_bytes))
-
-
 def fetch_country_osm(country_slug: str) -> dict:
     """
     Download one country's Geofabrik GPKG ONCE and extract both pressure layers.
@@ -310,74 +291,50 @@ def fetch_country_osm(country_slug: str) -> dict:
 
     Returns:
         {"roads": <major roads GDF>, "settlements": <settlements GDF>}, each in
-        EPSG:4326, each empty if download/extraction fails or nothing matched.
-    """
-    url = get_geofabrik_url(country_slug)
-    try:
-        zip_bytes = download_gpkg_zip(url)
-    except Exception as e:
-        print(f"  Warning: could not download {country_slug}: {e}")
-        return {"roads": _empty_gdf(), "settlements": _empty_gdf()}
+        EPSG:4326, each empty if nothing matched.
 
+    Raises:
+        Exception: If the download or extraction fails.
+    """
+    zip_bytes = download_gpkg_zip(get_geofabrik_url(country_slug))
     return {
         "roads": _filter_major_roads(extract_roads_from_zip(zip_bytes)),
         "settlements": _filter_settlements(extract_settlements_from_zip(zip_bytes)),
     }
 
 
-def fetch_all_road_data(
-    output_path: Path = DEFAULT_OUTPUT_PATH,
-    countries: list | None = None,
-) -> None:
+def _fetch_country_with_retries(country_slug: str) -> dict:
     """
-    Download and merge road data for all target countries.
+    fetch_country_osm, retried, and refusing a country with no roads or no settlements.
 
-    Countries that fail to download (wrong slug, network error, HTTP error)
-    are skipped with a warning — the run continues regardless so no human
-    intervention is needed.
-
-    Args:
-        output_path : Path to write the merged GeoPackage.
-        countries   : List of Geofabrik country slugs. Defaults to TARGET_COUNTRIES.
+    Raises:
+        RuntimeError: Naming the country, after FETCH_ATTEMPTS failures.
     """
-    if countries is None:
-        countries = TARGET_COUNTRIES
+    for attempt in range(1, FETCH_ATTEMPTS + 1):
+        try:
+            result = fetch_country_osm(country_slug)
+            missing = [name for name, layer in result.items() if layer.empty]
+            if missing:
+                raise ValueError(f"no {' or '.join(missing)} in the download")
+            return result
+        except Exception as e:
+            print(f"  {country_slug}: attempt {attempt} of {FETCH_ATTEMPTS} failed: {e}")
+            if attempt == FETCH_ATTEMPTS:
+                raise RuntimeError(f"Could not fetch {country_slug}, so nothing was written and the existing files are unchanged: {e}") from e
+            time.sleep(RETRY_WAIT_S)
 
-    layers = []
 
-    for slug in countries:
-        print(f"  {slug}...", end=" ", flush=True)
-        gdf = fetch_country_roads(slug)
-        if not gdf.empty:
-            layers.append(gdf)
-            print(f"-> {len(gdf):,} segments")
-        else:
-            print("-> empty or failed")
-
-    if not layers:
-        print("  No road data retrieved - check country slugs and network.")
-        return
-
+def _write_partial(layers: list, output_path: Path) -> Path:
+    """Merge per-country layers into a file beside output_path, ready to replace it."""
     merged = pd.concat(layers, ignore_index=True)
     result = gpd.GeoDataFrame(merged, geometry="geometry", crs="EPSG:4326")
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    result.to_file(output_path, driver="GPKG")
-    print(f"  -> {output_path} ({len(result):,} road segments total)")
-
-
-def _write_merged(layers: list, output_path: Path, label: str) -> None:
-    """Concatenate per-country layers and write one merged GeoPackage."""
-    if not layers:
-        print(f"  No {label} retrieved - check country slugs and network.")
-        return
-
-    merged = pd.concat(layers, ignore_index=True)
-    result = gpd.GeoDataFrame(merged, geometry="geometry", crs="EPSG:4326")
-
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    result.to_file(output_path, driver="GPKG")
-    print(f"  -> {output_path} ({len(result):,} {label} total)")
+    partial = output_path.with_name(f"{output_path.stem}.partial.gpkg")
+    partial.unlink(missing_ok=True)
+    result.to_file(partial, driver="GPKG")
+    print(f"  -> {output_path} ({len(result):,} features)")
+    return partial
 
 
 def fetch_all_osm_data(
@@ -390,13 +347,16 @@ def fetch_all_osm_data(
 
     Each country's GPKG is fetched a single time; roads and settlements are
     extracted from the same download and merged into two output GeoPackages.
-    Countries that fail to download are skipped with a warning — the run
-    continues so no human intervention is needed.
+    One failed country stops the run with both existing files untouched: a layer
+    missing a country would score every animal there as under no threat.
 
     Args:
         roads_output_path       : Path for the merged roads GeoPackage.
         settlements_output_path : Path for the merged settlements GeoPackage.
         countries               : Geofabrik slugs. Defaults to TARGET_COUNTRIES.
+
+    Raises:
+        RuntimeError: If a country cannot be fetched.
     """
     if countries is None:
         countries = TARGET_COUNTRIES
@@ -406,17 +366,16 @@ def fetch_all_osm_data(
 
     for slug in countries:
         print(f"  {slug}...", end=" ", flush=True)
-        result = fetch_country_osm(slug)
-        roads = result["roads"]
-        settlements = result["settlements"]
-        if not roads.empty:
-            road_layers.append(roads)
-        if not settlements.empty:
-            settlement_layers.append(settlements)
-        print(f"-> {len(roads):,} roads, {len(settlements):,} settlements")
+        result = _fetch_country_with_retries(slug)
+        road_layers.append(result["roads"])
+        settlement_layers.append(result["settlements"])
+        print(f"-> {len(result['roads']):,} roads, {len(result['settlements']):,} settlements")
 
-    _write_merged(road_layers, roads_output_path, "road segments")
-    _write_merged(settlement_layers, settlements_output_path, "settlements")
+    # Write both before replacing either, so the two always come from one download.
+    roads_partial = _write_partial(road_layers, roads_output_path)
+    settlements_partial = _write_partial(settlement_layers, settlements_output_path)
+    os.replace(roads_partial, roads_output_path)
+    os.replace(settlements_partial, settlements_output_path)
 
 
 def main() -> None:

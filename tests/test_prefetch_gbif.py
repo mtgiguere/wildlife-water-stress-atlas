@@ -17,10 +17,15 @@ silently inert. These tests pin the two seams together.
 """
 
 import json
+from unittest.mock import patch
 
+import geopandas as gpd
 import pytest
+import requests
+from shapely.geometry import Point
 
 from scripts.prefetch_gbif import TARGET_CONTINENT, build_search_params, fetch_all_with_checkpoint
+from wildlife_water_stress_atlas.config.species import SPECIES_CONFIG
 
 PREFETCH_REQUESTS_GET = "scripts.prefetch_gbif.requests.get"
 
@@ -231,3 +236,54 @@ def test_prefetch_allows_a_query_that_fits_under_the_cap(monkeypatch, tmp_path):
     records = fetch_all_with_checkpoint("Loxodonta africana", tmp_path / "cache.gpkg")
 
     assert len(records) == 50
+
+
+@pytest.fixture
+def cached(tmp_path, monkeypatch):
+    """An elephant cache from an earlier fetch."""
+    monkeypatch.setattr("scripts.prefetch_gbif.CACHE_DIR", tmp_path)
+    path = tmp_path / "gbif_loxodonta_africana.gpkg"
+    path.write_bytes(b"old sightings")
+    return path
+
+
+@pytest.mark.parametrize("outcome", [{"side_effect": ConnectionError("down")}, {"side_effect": requests.Timeout()}, {"return_value": []}], ids=["error", "timeout", "no records"])
+def test_forced_refetch_keeps_the_old_sightings_until_it_succeeds(cached, outcome):
+    """--force used to delete them before downloading."""
+    from scripts.prefetch_gbif import prefetch_species
+
+    with patch("scripts.prefetch_gbif.fetch_all_with_checkpoint", **outcome), pytest.raises(Exception):  # noqa: B017
+        prefetch_species("Loxodonta africana", force=True)
+
+    assert cached.read_bytes() == b"old sightings"
+
+
+def test_forced_refetch_starts_over_and_replaces_the_cache(cached):
+    from scripts.prefetch_gbif import checkpoint_path, prefetch_species
+
+    checkpoint_path(cached).write_text("{}")
+    new = gpd.GeoDataFrame({"year": [2026]}, geometry=[Point(30, 0)], crs="EPSG:4326")
+
+    def fetch(name, path):
+        assert not checkpoint_path(path).exists(), "a forced fetch must not resume an old one"
+        return [{}]
+
+    with patch("scripts.prefetch_gbif.fetch_all_with_checkpoint", side_effect=fetch), patch("scripts.prefetch_gbif.occurrences_to_gdf", return_value=new):
+        prefetch_species("Loxodonta africana", force=True)
+
+    assert gpd.read_file(cached)["year"].tolist() == [2026]
+
+
+def test_prefetch_tries_every_species_then_reports_failures(monkeypatch):
+    from scripts.prefetch_gbif import main
+
+    monkeypatch.setattr("sys.argv", ["prefetch_gbif.py"])
+
+    def flaky(name, force):
+        if name == "Panthera leo":
+            raise ConnectionError("down")
+
+    with patch("scripts.prefetch_gbif.prefetch_species", side_effect=flaky) as fetch, pytest.raises(RuntimeError, match="Panthera leo"):
+        main()
+
+    assert fetch.call_count == len(SPECIES_CONFIG)

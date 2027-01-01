@@ -198,6 +198,7 @@ def export_all_road_threats(
         bbox=AFRICA_BBOX,
     )
 
+    failed = []
     for scientific_name, cfg in SPECIES_CONFIG.items():
         slug = scientific_name.lower().replace(" ", "_")
         occurrences_path = data_dir / cfg["gbif_cache_file"]
@@ -214,6 +215,10 @@ def export_all_road_threats(
             print(f"  -> road_threats_gbif_{slug}.geojson")
         except Exception as e:
             print(f"  ERROR - {scientific_name}: {e}")
+            failed.append(scientific_name)
+
+    if failed:
+        raise RuntimeError(f"Not exported, so their old files are out of date: {', '.join(failed)}")
 
 
 def main() -> None:

@@ -18,6 +18,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import geopandas as gpd
+import pytest
 from shapely.geometry import LineString, Point
 
 REQUESTS_GET = "scripts.fetch_road_data.requests.get"
@@ -88,14 +89,6 @@ def test_extract_settlements_output_is_wgs84(tmp_path):
     result = extract_settlements_from_zip(zip_bytes)
 
     assert result.crs.to_string() == "EPSG:4326"
-
-
-def test_extract_settlements_empty_on_corrupt_zip():
-    from scripts.fetch_road_data import extract_settlements_from_zip
-
-    result = extract_settlements_from_zip(b"not a zip")
-    assert isinstance(result, gpd.GeoDataFrame)
-    assert len(result) == 0
 
 
 # ---------------------------------------------------------------------------
@@ -218,30 +211,84 @@ def test_fetch_all_osm_data_downloads_each_country_once(tmp_path):
     assert seen == ["kenya", "tanzania", "uganda"]
 
 
-def test_fetch_all_osm_data_skips_failed_countries(tmp_path):
+@pytest.fixture
+def no_wait():
+    with patch("scripts.fetch_road_data.time.sleep"):
+        yield
+
+
+def _country(roads=1, settlements=1):
+    return {
+        "roads": gpd.GeoDataFrame({"highway": ["primary"] * roads}, geometry=[LineString([(0, 0), (1, 0)])] * roads, crs="EPSG:4326"),
+        "settlements": gpd.GeoDataFrame({"place": ["town"] * settlements}, geometry=[Point(0, 0)] * settlements, crs="EPSG:4326"),
+    }
+
+
+@pytest.mark.parametrize("bad", [ConnectionError("network down"), _country(roads=0), _country(settlements=0)], ids=["error", "no roads", "no settlements"])
+def test_a_missing_country_stops_the_fetch_and_keeps_the_old_files(tmp_path, no_wait, bad):
+    """Writing the layer without it would score its animals as under no threat."""
     from scripts.fetch_road_data import fetch_all_osm_data
 
-    roads = gpd.GeoDataFrame({"highway": ["primary"]}, geometry=[LineString([(0, 0), (1, 0)])], crs="EPSG:4326")
-    settlements = gpd.GeoDataFrame({"place": ["town"]}, geometry=[Point(0, 0)], crs="EPSG:4326")
-    empty_roads = gpd.GeoDataFrame(geometry=gpd.GeoSeries([], crs="EPSG:4326"))
-    empty_settlements = gpd.GeoDataFrame(geometry=gpd.GeoSeries([], crs="EPSG:4326"))
+    def fetch(slug):
+        if slug != "chad":
+            return _country()
+        if isinstance(bad, Exception):
+            raise bad
+        return bad
 
-    def flaky(slug):
-        if slug == "bad-country":
-            return {"roads": empty_roads, "settlements": empty_settlements}
-        return {"roads": roads, "settlements": settlements}
+    roads_out, settlements_out = tmp_path / "r.gpkg", tmp_path / "s.gpkg"
+    roads_out.write_bytes(b"old roads")
+    settlements_out.write_bytes(b"old settlements")
 
-    roads_out = tmp_path / "r.gpkg"
-    settlements_out = tmp_path / "s.gpkg"
-    with patch("scripts.fetch_road_data.fetch_country_osm", side_effect=flaky):
-        fetch_all_osm_data(
-            roads_output_path=roads_out,
-            settlements_output_path=settlements_out,
-            countries=["kenya", "bad-country", "tanzania"],
-        )
+    with patch("scripts.fetch_road_data.fetch_country_osm", side_effect=fetch), pytest.raises(RuntimeError, match="chad"):
+        fetch_all_osm_data(roads_output_path=roads_out, settlements_output_path=settlements_out, countries=["kenya", "chad"])
 
-    assert len(gpd.read_file(roads_out)) == 2
-    assert len(gpd.read_file(settlements_out)) == 2
+    assert roads_out.read_bytes() == b"old roads"
+    assert settlements_out.read_bytes() == b"old settlements"
+
+
+def test_a_passing_network_failure_is_retried(tmp_path, no_wait):
+    from scripts.fetch_road_data import fetch_all_osm_data
+
+    with patch("scripts.fetch_road_data.fetch_country_osm", side_effect=[ConnectionError("blip"), _country(), _country()]):
+        fetch_all_osm_data(roads_output_path=tmp_path / "r.gpkg", settlements_output_path=tmp_path / "s.gpkg", countries=["kenya", "chad"])
+
+    assert len(gpd.read_file(tmp_path / "r.gpkg")) == 2
+
+
+def test_a_failed_write_keeps_both_old_files(tmp_path):
+    """The two layers come from one download, so they must change together."""
+    from scripts.fetch_road_data import fetch_all_osm_data
+
+    roads_out, settlements_out = tmp_path / "r.gpkg", tmp_path / "s.gpkg"
+    roads_out.write_bytes(b"old roads")
+    settlements_out.write_bytes(b"old settlements")
+    real, calls = gpd.GeoDataFrame.to_file, []
+
+    def second_write_fails(self, path, **kwargs):
+        calls.append(path)
+        if len(calls) == 2:
+            raise OSError("disk full")
+        real(self, path, **kwargs)
+
+    with (
+        patch("scripts.fetch_road_data.fetch_country_osm", return_value=_country()),
+        patch.object(gpd.GeoDataFrame, "to_file", second_write_fails),
+        pytest.raises(OSError),
+    ):
+        fetch_all_osm_data(roads_output_path=roads_out, settlements_output_path=settlements_out, countries=["kenya"])
+
+    assert roads_out.read_bytes() == b"old roads"
+    assert settlements_out.read_bytes() == b"old settlements"
+
+
+def test_fetch_country_osm_keeps_major_link_ramps(tmp_path, monkeypatch):
+    from scripts.fetch_road_data import fetch_country_osm
+
+    zip_bytes = make_two_layer_zip(tmp_path, ["primary_link", "trunk_link", "path"], ["city"])
+    monkeypatch.setattr(REQUESTS_GET, lambda url, **kw: mock_response(zip_bytes))
+
+    assert set(fetch_country_osm("kenya")["roads"]["highway"]) == {"primary_link", "trunk_link"}
 
 
 # ---------------------------------------------------------------------------

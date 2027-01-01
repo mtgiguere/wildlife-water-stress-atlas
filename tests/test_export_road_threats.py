@@ -453,8 +453,9 @@ def test_export_all_road_threats_passes_correct_output_paths(tmp_path):
         assert expected in output_names, f"Missing output file for {scientific_name}"
 
 
-def test_export_all_road_threats_continues_on_species_error(tmp_path):
-    """One species failing must not abort the entire run."""
+def test_export_all_road_threats_finishes_the_rest_then_reports_a_failed_species(tmp_path):
+    """The others still export, but the run must not look successful: the failed
+    species keeps its old file beside the new ones."""
     from scripts.export_road_threats import export_all_road_threats
 
     call_count = {"n": 0}
@@ -466,11 +467,12 @@ def test_export_all_road_threats_continues_on_species_error(tmp_path):
             raise RuntimeError("simulated export failure")
 
     with patch("scripts.export_road_threats.export_road_threat", side_effect=flaky_export), patch("scripts.export_road_threats.load_all_threats"):
-        export_all_road_threats(
-            data_dir=tmp_path / "data",
-            roads_path=tmp_path / "roads.gpkg",
-            output_dir=tmp_path / "output",
-        )
+        with pytest.raises(RuntimeError, match=error_species):
+            export_all_road_threats(
+                data_dir=tmp_path / "data",
+                roads_path=tmp_path / "roads.gpkg",
+                output_dir=tmp_path / "output",
+            )
 
     assert call_count["n"] == len(SPECIES_CONFIG)
 

@@ -220,7 +220,7 @@ def test_export_all_stress_correct_output_names(tmp_path):
         assert f"stress_gbif_{slug}.geojson" in names
 
 
-def test_export_all_stress_continues_on_species_error(tmp_path):
+def test_export_all_stress_finishes_the_rest_then_reports_a_failed_species(tmp_path):
     from scripts.export_stress import export_all_stress
 
     calls = {"n": 0}
@@ -236,13 +236,14 @@ def test_export_all_stress_continues_on_species_error(tmp_path):
         patch("scripts.export_stress.gpd.read_file"),
         patch("scripts.export_stress.load_all_threats"),
     ):
-        export_all_stress(
-            data_dir=tmp_path / "data",
-            water_path=tmp_path / "w.gpkg",
-            roads_path=tmp_path / "r.gpkg",
-            settlements_path=tmp_path / "s.gpkg",
-            output_dir=tmp_path / "out",
-        )
+        with pytest.raises(RuntimeError, match=error_species):
+            export_all_stress(
+                data_dir=tmp_path / "data",
+                water_path=tmp_path / "w.gpkg",
+                roads_path=tmp_path / "r.gpkg",
+                settlements_path=tmp_path / "s.gpkg",
+                output_dir=tmp_path / "out",
+            )
 
     assert calls["n"] == len(SPECIES_CONFIG)
 

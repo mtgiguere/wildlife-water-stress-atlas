@@ -405,7 +405,7 @@ def test_export_all_settlement_threats_correct_output_names(tmp_path):
         assert f"settlement_threats_gbif_{slug}.geojson" in names
 
 
-def test_export_all_settlement_threats_continues_on_error(tmp_path):
+def test_export_all_settlement_threats_finishes_the_rest_then_reports_a_failed_species(tmp_path):
     from scripts.export_settlement_threats import export_all_settlement_threats
 
     call_count = {"n": 0}
@@ -417,11 +417,12 @@ def test_export_all_settlement_threats_continues_on_error(tmp_path):
             raise RuntimeError("boom")
 
     with patch("scripts.export_settlement_threats.export_settlement_threat", side_effect=flaky), patch("scripts.export_settlement_threats.load_all_threats"):
-        export_all_settlement_threats(
-            data_dir=tmp_path / "data",
-            settlements_path=tmp_path / "s.gpkg",
-            output_dir=tmp_path / "output",
-        )
+        with pytest.raises(RuntimeError, match=error_species):
+            export_all_settlement_threats(
+                data_dir=tmp_path / "data",
+                settlements_path=tmp_path / "s.gpkg",
+                output_dir=tmp_path / "output",
+            )
 
     assert call_count["n"] == len(SPECIES_CONFIG)
 
