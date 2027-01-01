@@ -30,5 +30,5 @@ def test_no_python_file_contains_a_database_password():
     """This repo is public, and one was committed in two scripts."""
     files = subprocess.run(["git", "ls-files", "*.py"], capture_output=True, text=True, check=True).stdout.split()
     assert files
-    found = [f for f in files if re.search(r"postgresql(\+\w+)?://[^\s:/@\"']+:[^\s/@\"']+@", open(f, encoding="utf-8").read())]
+    found = [f for f in files if re.search(r"postgresql(\+\w+)?://(?!USER:PASSWORD@)[^\s:/@\"']+:[^\s/@\"']+@", open(f, encoding="utf-8").read())]
     assert found == []
