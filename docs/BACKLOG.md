@@ -475,8 +475,15 @@ everything, 5.9 km with year-round types and rivers >= 1 m3/s, 23.4 km with no r
       includes 34 S. Every published score predates this.
 - [ ] Dry-season limits for the other ten species (an ecologist's call; no score until then)
 - [ ] Show the dry-season score on the map (needs the exports regenerated)
-- [ ] Boreholes and park waterholes. Without them Etosha (0.92) and Hwange (0.73) read
-      as too dry. OpenStreetMap is the candidate source.
+- [x] Park waterholes (branch `feat/osm-year-round-water`): 2,243 features OpenStreetMap
+      marks year-round. Decided 2027-01-01: unmarked water does not count, wells are out.
+      Elephant dry-season stress: Etosha 0.94 → 0.41, Hwange 0.65 → 0.31, Kruger 0.29 →
+      0.28 (every sighting in each park); 0.306 → 0.263 over the 1,500-sighting sample.
+- [ ] Show where unmarked waterholes could change the answer. In Kruger, counting all not
+      marked dry would take the elephant from 0.28 to roughly 0.06
+- [ ] A file of known pumped waterholes, each with a source. OpenStreetMap marks some as
+      drying up that we believe are pumped (Gemsbokvlakte, Olifantsbad)
+- [ ] Seasonal water by month (later)
 - [ ] Review `type_weights` for the dry season: they partly discount unreliable sources,
       which dry-season scoring has already removed
 - [ ] Range per species: derive-from-points default + optional IUCN polygon override
