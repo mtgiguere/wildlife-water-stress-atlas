@@ -17,8 +17,8 @@ doi.org/10.5441/001/1.403h24q5). One Etosha animal has too few dry-season positi
 
 | Water counted | Etosha visits | chance | Kruger visits | chance |
 |---|---|---|---|---|
-| **Our rule today** | **20%** | 4% | **12%** | 5% |
-| + unmarked waterholes that have a name * | 68% | 14% | 52% | 31% |
+| Marked year-round only (our first rule) | 20% | 4% | 12% | 5% |
+| **+ small waterholes with a name (our rule now)** * | **68%** | 14% | **52%** | 31% |
 | + all unmarked waterholes | 86% | 22% | 60% | 46% |
 | + those marked as drying up | 89% | 54% | 67% | 61% |
 
@@ -26,17 +26,21 @@ doi.org/10.5441/001/1.403h24q5). One Etosha animal has too few dry-season positi
 
 ## What it means
 
-1. **Our rule misses most of the water elephants use.** Dry-season stress is too high in
-   both parks. Leaving out unmarked waterholes looked cautious; the elephants disagree.
+1. **Counting only marked waterholes missed most of the water elephants use**, so stress
+   came out too high. It looked cautious; the elephants disagreed, and we changed the rule.
 2. **Counting everything is not the answer.** With water mapped everywhere, a track gets
    near some by luck. Waterholes with a name beat chance by the most in Kruger (+21
    points, against +14 for all unmarked) and do nearly as well in Etosha (+54, +64).
+   We count them up to 1 km²: without that cap, Lakes Natron and Eyasi came in as fresh
+   water. The cap changes neither park.
 3. **Kruger's rivers look wrong.** The river data calls the Sabie, Crocodile, Olifants and
    Letaba all likely to stop flowing. The 26-river check in the backlog was too kind.
 
 ## Limits
 
 - Two parks, one species, 29 animals, tracked 13 to 20 years before the map was made.
+- The rule was chosen on these same animals, so these figures flatter it. It needs a
+  third place.
 - Being within 1 km is not proof of drinking.
 - Etosha positions are about 100 minutes apart, so short visits are missed.
 - The three-day figure is general knowledge, not taken from these studies.

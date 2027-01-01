@@ -482,10 +482,14 @@ everything, 5.9 km with year-round types and rivers >= 1 m3/s, 23.4 km with no r
 - [x] Checked against GPS-collared elephants (branch `feat/gps-validation`, see
       `docs/VALIDATION.md`). Our rule explains 20% of dry-season drinking periods in
       Etosha and 12% in Kruger; adding unmarked waterholes that have a name, 68% and 52%.
-- [ ] **Decide: count unmarked waterholes that have a name?** The evidence says yes
+- [x] Small named waterholes count too (branch `feat/count-named-waterholes`, decided
+      2027-01-01): 12,597 in all. Elephant dry-season stress: Etosha 0.41 → 0.22, Hwange
+      0.31 → 0.17, Kruger 0.28 → 0.12; 0.263 → 0.204 over the 1,500-sighting sample.
+- [ ] Test that rule on collared elephants in a third place
+- [ ] Unmarked springs (6,700): too few near the tracked elephants to judge
 - [ ] Kruger's main rivers (Sabie, Crocodile, Olifants, Letaba) are all called seasonal
 - [ ] Show where unmarked waterholes could change the answer. In Kruger, counting all not
-      marked dry would take the elephant from 0.28 to roughly 0.06
+      marked dry would take the elephant from 0.12 to roughly 0.08
 - [ ] A file of known pumped waterholes, each with a source. OpenStreetMap marks some as
       drying up that we believe are pumped (Gemsbokvlakte, Olifantsbad)
 - [ ] Seasonal water by month (later)
