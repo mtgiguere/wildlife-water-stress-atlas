@@ -193,10 +193,10 @@ def test_both_scoring_paths_read_the_scoring_layer():
     # "lake" has no rows here but species can use it: unindexed, looking for a type
     # that is absent walks the whole table for every occurrence.
     for water_type in ("river", "pan", "lake"):
-        assert f"USING GIST (geometry) WHERE water_type = '{water_type}'" in executed
+        assert f"USING GIST ((geometry::geography)) WHERE water_type = '{water_type}'" in executed
     # A species' minimum size gets an index too, or each search walks past every smaller source.
     for predicate in usable_water_sql("Hippopotamus amphibius").values():
-        assert f"USING GIST (geometry) WHERE {predicate}" in executed
+        assert f"USING GIST ((geometry::geography)) WHERE {predicate}" in executed
 
 
 @pytest.mark.parametrize("script", sorted(Path("scripts").glob("*.py")), ids=lambda p: p.name)

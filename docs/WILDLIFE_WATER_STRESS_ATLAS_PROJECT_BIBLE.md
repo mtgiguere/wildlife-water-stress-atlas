@@ -25,7 +25,7 @@ Convenience functions `load_rivers()` and `load_lakes()` preserved for simple si
 **`analytics/overlap.py`**
 Computes distance from each occurrence to nearest water source.
 - `add_distance_to_water(occurrences, water)` → GeoDataFrame with `distance_to_water` column
-- Reprojects to EPSG:3857 for metric accuracy, returns in EPSG:4326
+- Finds the nearest feature on an EPSG:3857 map, then measures the distance on the globe; returns EPSG:4326
 
 **`analytics/scoring.py`**
 Stress scoring. Reads `water_threshold_m` from `SPECIES_CONFIG`.
@@ -391,7 +391,7 @@ psql -p 5433 wildlife_atlas -c "CREATE EXTENSION postgis;"
 python scripts/load_postgis.py
 
 # Build GIST indexes (run in pgAdmin)
-CREATE INDEX ON water_sources USING GIST(geometry);
+CREATE INDEX ON water_sources USING GIST ((geometry::geography));  -- load_postgis.py makes one per water type
 CREATE INDEX ON occurrences_loxodonta_africana USING GIST(geometry);
 -- ... repeat for all 11 species
 

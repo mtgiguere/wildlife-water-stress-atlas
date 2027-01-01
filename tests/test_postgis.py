@@ -15,6 +15,7 @@ import os
 
 import geopandas as gpd
 import pytest
+from pyproj import Geod
 from shapely.geometry import LineString, Point, box
 from sqlalchemy import create_engine, text
 
@@ -27,7 +28,6 @@ pytestmark = pytest.mark.postgis
 
 HIPPO, FLAMINGO = "Hippopotamus amphibius", "Phoenicopterus roseus"
 
-# Near the equator, where the SQL (geodesic) and GeoPandas (Mercator) distances agree.
 WATER = [
     # type, flow_m3s, area_km2, months_water, geometry
     ("river", 0.01, None, 12, LineString([(30.001, 0), (30.001, 0.2)])),  # a trickle
@@ -36,9 +36,14 @@ WATER = [
     ("salt_pan", None, 80.0, 4, box(32, 0, 32.1, 0.1)),
     ("river", 50.0, None, 12, LineString([(29, -1), (29, -0.9)])),
     ("river", 50.0, None, 12, LineString([(33, 1), (33, 1.1)])),
+    # Far south a degree east is shorter than a degree north: from (20, -34) the first
+    # of these is nearer in degrees (0.10 against 0.11), the second in metres.
+    ("river", 50.0, None, 12, LineString([(19.95, -33.9), (20.05, -33.9)])),
+    ("river", 50.0, None, 12, LineString([(20.11, -34.05), (20.11, -33.95)])),
 ]
-# Beside the trickle, in the lake, beside the salt pan, and outside the mapped area.
-OCCURRENCES = [Point(30.0, 0.1), Point(31.1, 0.1), Point(31.995, 0.05), Point(60, 50)]
+# Beside the trickle, in the lake, beside the salt pan, outside the mapped area, and far south.
+OCCURRENCES = [Point(30.0, 0.1), Point(31.1, 0.1), Point(31.995, 0.05), Point(60, 50), Point(20, -34)]
+FAR_SOUTH = 4
 
 
 @pytest.fixture(scope="module")
@@ -61,7 +66,7 @@ def water():
 @pytest.fixture(scope="module")
 def occurrences():
     n = len(OCCURRENCES)
-    return gpd.GeoDataFrame({"species": ["x"] * n, "year": [2020, 2021, 2022, 2023], "month": [1, 7, 8, 12]}, geometry=OCCURRENCES, crs="EPSG:4326")
+    return gpd.GeoDataFrame({"species": ["x"] * n, "year": [2020, 2021, 2022, 2023, 2024], "month": [1, 7, 8, 12, 2]}, geometry=OCCURRENCES, crs="EPSG:4326")
 
 
 @pytest.fixture(scope="module")
@@ -91,10 +96,10 @@ def test_points_and_stress_views_agree_on_water(loaded, water, occurrences, spec
     settlements = gpd.GeoDataFrame({"settlement_class": ["town"]}, geometry=[Point(0, 0)], crs="EPSG:4326")
     stress = compute_species_stress(occurrences, water=water, roads=roads, settlements=settlements, species=species)
 
-    assert points["month"].tolist() == [1, 7, 8, 12]
-    assert points["stress_score"].tolist() == pytest.approx(stress["stress_water"].tolist(), rel=0.02, abs=1e-6, nan_ok=True)
+    assert points["month"].tolist() == [1, 7, 8, 12, 2]
+    assert points["stress_score"].tolist() == pytest.approx(stress["stress_water"].tolist(), rel=0.001, abs=1e-6, nan_ok=True)
     covered = points["stress_score"].notna().tolist()
-    assert covered == [True, True, True, False]
+    assert covered == [True, True, True, False, True]
     assert points["water_type"][covered].tolist() == stress["water_type"][covered].tolist()
 
 
@@ -109,6 +114,13 @@ def test_exported_scores_respect_what_each_species_can_use(loaded, tmp_path):
     assert results[HIPPO]["distance_m"][1] == 0
     assert results[HIPPO]["water_type"][2] != "salt_pan"
     assert results[FLAMINGO]["water_type"][2] == "salt_pan"
+
+
+def test_nearest_water_is_nearest_in_metres_not_degrees(loaded, tmp_path):
+    export_stress_scores(loaded, HIPPO, tmp_path / "out.geojson")
+    far_south = gpd.read_file(tmp_path / "out.geojson").sort_values("year").iloc[FAR_SOUTH]
+    expected = Geod(ellps="WGS84").line_length([20, 20.11], [-34, -34])
+    assert far_south["distance_m"] == pytest.approx(expected, rel=0.001)
 
 
 def test_reloading_replaces_the_tables(loaded):

@@ -467,10 +467,15 @@ everything, 5.9 km with year-round types and rivers >= 1 m3/s, 23.4 km with no r
 - [x] Dry-season scoring (branch `feat/dry-season-scoring`): `dry_season_threshold_m` in
       the animal's file gives `stress_water_dry` in the STRESS export, outside the total.
       Elephant only. On 1,500 random sightings its mean goes from 0.004 (year-round) to
-      0.318, median distance from 1.0 to 9.4 km.
+      0.306, median distance from 1.0 to 8.9 km.
+- [x] True distances (branch `fix/true-distances`). Water, road and settlement distances
+      came off a Web Mercator map, too long by 1/cos(latitude): 6% at Etosha, 10% at
+      Kruger, 20% at the Cape. The SQL path measured correctly but picked the nearest
+      water in degrees. The test comparing the two only ran at the equator; it now
+      includes 34 S. Every published score predates this.
 - [ ] Dry-season limits for the other ten species (an ecologist's call; no score until then)
 - [ ] Show the dry-season score on the map (needs the exports regenerated)
-- [ ] Boreholes and park waterholes. Without them Etosha (0.93) and Hwange (0.75) read
+- [ ] Boreholes and park waterholes. Without them Etosha (0.92) and Hwange (0.73) read
       as too dry. OpenStreetMap is the candidate source.
 - [ ] Review `type_weights` for the dry season: they partly discount unreliable sources,
       which dry-season scoring has already removed

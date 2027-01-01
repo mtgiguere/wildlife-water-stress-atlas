@@ -116,3 +116,15 @@ def test_aggregate_stress_to_grid_handles_empty_input():
 
     assert isinstance(result, gpd.GeoDataFrame)
     assert len(result) == 0
+
+
+@pytest.mark.parametrize("latitude", [0.1, -19.0, -34.0])
+def test_grid_cells_are_the_size_asked_for_at_any_latitude(latitude):
+    """In Web Mercator a 50 km cell at the Cape covered only 41 x 41 km."""
+    from pyproj import Geod
+
+    from wildlife_water_stress_atlas.analytics.spatial import aggregate_stress_to_grid
+
+    gdf = gpd.GeoDataFrame({"water_stress_score": [0.5], "stress_level": ["low"]}, geometry=[Point(20, latitude)], crs="EPSG:4326")
+    cell = aggregate_stress_to_grid(gdf, cell_size_meters=50_000).geometry.item()
+    assert abs(Geod(ellps="WGS84").geometry_area_perimeter(cell)[0]) / 1e6 == pytest.approx(2_500, rel=0.01)
