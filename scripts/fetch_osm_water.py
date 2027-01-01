@@ -5,9 +5,9 @@ Downloads the waterholes, ponds, reservoirs and springs that OpenStreetMap says 
 water all year, across Africa. Parks such as Etosha and Hwange pump water through the
 dry season; no other source we use has it.
 
-Only water MARKED year-round counts (intermittent=no or seasonal=no). Most waterholes do
-not say, and guessing that they do would give animals water that may not be there.
-Wells are left out: many are on farms and in villages.
+Water counts if it is MARKED year-round (intermittent=no or seasonal=no), or if it does
+not say but is a small waterhole with a name: collared elephants use those in the dry
+season (docs/VALIDATION.md). Wells are left out: many are on farms and in villages.
 
 USAGE:
 ------
@@ -16,7 +16,7 @@ USAGE:
 
 OUTPUT (not committed):
 -----------------------
-    data/raw/water/osm/year_round_water.gpkg         osm_id, name, salty, geometry
+    data/raw/water/osm/year_round_water.gpkg         osm_id, name, evidence, salty, geometry
     data/raw/water/osm/year_round_water.source.json  where it came from, and when
 
 Data (c) OpenStreetMap contributors, Open Database License: openstreetmap.org/copyright
@@ -29,7 +29,7 @@ from pathlib import Path
 
 import geopandas as gpd
 
-from wildlife_water_stress_atlas.ingest.osm_water import OVERPASS_URL, element_shape, is_usable_water, lasts_all_year, query_water
+from wildlife_water_stress_atlas.ingest.osm_water import OVERPASS_URL, element_areas_km2, element_shape, query_water, year_round_evidence
 
 OSM_WATER_PATH = Path("data/raw/water/osm/year_round_water.gpkg")
 AFRICA_BBOX = (-20, -36, 55, 38)  # lon_min, lat_min, lon_max, lat_max
@@ -42,8 +42,10 @@ def fetch_osm_water(output_path: Path = OSM_WATER_PATH, url: str = OVERPASS_URL)
     Raises:
         ValueError: if nothing usable came back, or the answer was incomplete.
     """
-    answer = query_water(AFRICA_BBOX, url, only_marked=True)
-    usable = [e for e in answer.get("elements", []) if is_usable_water(e.get("tags", {})) and lasts_all_year(e["tags"])]
+    answer = query_water(AFRICA_BBOX, url, only_countable=True)
+    elements = answer.get("elements", [])
+    evidence = [year_round_evidence(e.get("tags", {}), area) for e, area in zip(elements, element_areas_km2(elements), strict=True)]
+    usable = [e for e, why in zip(elements, evidence, strict=True) if why]
     if not usable:
         raise ValueError("OpenStreetMap returned no year-round water")
 
@@ -51,6 +53,7 @@ def fetch_osm_water(output_path: Path = OSM_WATER_PATH, url: str = OVERPASS_URL)
         {
             "osm_id": [f"{e['type']}/{e['id']}" for e in usable],
             "name": [e["tags"].get("name") for e in usable],
+            "evidence": [why for why in evidence if why],
             "salty": [e["tags"].get("salt") == "yes" for e in usable],
         },
         geometry=[element_shape(e) for e in usable],
@@ -62,7 +65,7 @@ def fetch_osm_water(output_path: Path = OSM_WATER_PATH, url: str = OVERPASS_URL)
     water.to_file(partial, driver="GPKG")
     os.replace(partial, output_path)
     source = {
-        "dataset": "OpenStreetMap, water tagged intermittent=no or seasonal=no",
+        "dataset": "OpenStreetMap: water tagged year-round, and small named waterholes that do not say",
         "attribution": "(c) OpenStreetMap contributors, Open Database License, openstreetmap.org/copyright",
         "url": url,
         "osm_timestamp": answer["osm3s"]["timestamp_osm_base"],

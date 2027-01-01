@@ -111,10 +111,12 @@ this distance replaces `threshold_m`. Leave it out and the animal has no dry-sea
 score. The score is separate: it is not part of the total. So far only the elephant has
 one (50 km, not yet reviewed by an ecologist).
 
-**It can read too high where people pump water.** We count a waterhole only if
-OpenStreetMap marks it as year-round, and most entries do not say. So a real pumped
-waterhole may be missing, most of all in Kruger, where few are marked. Places that
-volunteers have mapped in more detail will also look better watered. Wells are left out.
+**Waterholes come from OpenStreetMap.** One counts if it is marked year-round, or if it
+does not say but has a name and covers 1 km² or less. Collared elephants in Etosha and
+Kruger do use those in the dry season ([how we checked](VALIDATION.md)). It is still a
+guess for any single waterhole, so some will be dry and some real ones are missing.
+Places that volunteers have mapped in more detail look better watered. Wells, and springs
+not marked year-round, are left out.
 
 What the data can and can't tell you:
 - Flow is a **yearly average**. A river that is dry for months can still pass.

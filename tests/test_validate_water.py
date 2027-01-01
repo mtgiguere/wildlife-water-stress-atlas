@@ -53,13 +53,13 @@ def _node(number, **tags):
 
 
 def test_readings_separate_what_we_count_from_what_we_do_not():
-    water = gpd.GeoDataFrame({"months_water": [12, 11], "source_id": ["glwd_1", "hydrorivers_1"]}, geometry=[Point(16, -19), Point(17, -19)], crs="EPSG:4326")
+    water = gpd.GeoDataFrame({"months_water": [12, 12, 11], "source_id": ["glwd_1", "osm_node/4", "hydrorivers_1"]}, geometry=[Point(16, -19), Point(16.04, -19), Point(17, -19)], crs="EPSG:4326")
     elements = [_node(1, name="Named"), _node(2), _node(3, name="Dries", intermittent="yes"), _node(4, intermittent="no"), _node(5, name="Sewage", water="wastewater")]
 
     sizes = {name: len(shapes) for name, shapes in water_readings(water, elements).items()}
 
-    # Marked water (4) is already in the scoring layer, so it is not added twice.
-    assert sizes == {"counted today": 1, "+ unmarked, named": 2, "+ all unmarked": 3, "+ marked as drying up": 4}
+    # The first row is the real scoring layer; the rest start from it without its OpenStreetMap water.
+    assert sizes == {"scoring layer": 2, "marked year-round only": 2, "+ small and named": 3, "+ all unmarked": 4, "+ marked as drying up": 5}
 
 
 def test_compare_reports_each_reading_against_chance(tmp_path):

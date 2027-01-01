@@ -27,7 +27,7 @@ import pandas as pd
 import requests
 
 from wildlife_water_stress_atlas.analytics.water_visits import chance_visit_share, visit_share
-from wildlife_water_stress_atlas.ingest.osm_water import element_shape, is_usable_water, lasts_all_year, query_water
+from wildlife_water_stress_atlas.ingest.osm_water import element_areas_km2, element_shape, is_usable_water, lasts_all_year, query_water, year_round_evidence
 from wildlife_water_stress_atlas.ingest.water import SCORING_WATER_PATH
 
 _FILES = "https://datarepository.movebank.org/server/api/core/bitstreams"
@@ -64,23 +64,26 @@ def dry_season_tracks(path: Path) -> gpd.GeoDataFrame:
 
 def water_readings(water: gpd.GeoDataFrame, elements: list[dict]) -> dict[str, gpd.GeoSeries]:
     """
-    What counts as dry-season water, from our current rule to everything mapped.
+    What could count as dry-season water: the layer we score, then from strict to everything.
 
     Args:
-        water    : the scoring layer (months_water column).
+        water    : the scoring layer (months_water and source_id columns).
         elements : OpenStreetMap water for the same area (query_water).
     """
-    usable = [e for e in elements if is_usable_water(e.get("tags", {}))]
-    unmarked = [e for e in usable if lasts_all_year(e["tags"]) is None]
+    usable = [(e, lasts_all_year(e["tags"]), year_round_evidence(e["tags"], area)) for e, area in zip(elements, element_areas_km2(elements), strict=True) if is_usable_water(e.get("tags", {}))]
+    marked = [e for e, lasts, _ in usable if lasts]
+    unmarked = [e for e, lasts, _ in usable if lasts is None]
     groups = {
-        "+ unmarked, named": [e for e in unmarked if "name" in e["tags"]],
-        "+ all unmarked": unmarked,
-        "+ marked as drying up": unmarked + [e for e in usable if lasts_all_year(e["tags"]) is False],
+        "marked year-round only": marked,
+        "+ small and named": [e for e, _, evidence in usable if evidence],
+        "+ all unmarked": marked + unmarked,
+        "+ marked as drying up": [e for e, _, _ in usable],
     }
-    counted = water.geometry[water["months_water"] == 12]
-    readings = {"counted today": counted}
+    counted = water[water["months_water"] == 12]
+    without_osm = counted.geometry[~counted["source_id"].str.startswith("osm_")]
+    readings = {"scoring layer": counted.geometry}
     for name, group in groups.items():
-        readings[name] = pd.concat([counted, gpd.GeoSeries([element_shape(e) for e in group], crs="EPSG:4326")], ignore_index=True)
+        readings[name] = pd.concat([without_osm, gpd.GeoSeries([element_shape(e) for e in group], crs="EPSG:4326")], ignore_index=True)
     return readings
 
 

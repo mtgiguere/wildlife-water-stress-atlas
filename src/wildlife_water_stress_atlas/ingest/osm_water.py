@@ -5,6 +5,9 @@ Reading water features from OpenStreetMap through the Overpass API: the query, w
 features are water an animal could use, whether they last all year, and their shapes.
 """
 
+import re
+
+import geopandas as gpd
 import requests
 import shapely
 from shapely.geometry import LineString, Point, Polygon
@@ -18,14 +21,22 @@ _KIND_FILTERS = ('["natural"~"^(water|spring|waterhole)$"]', '["amenity"="wateri
 USABLE_KINDS = {None, "pond", "lake", "reservoir", "pan", "oxbow", "natural"}
 
 
-def query_water(bbox: tuple, url: str = OVERPASS_URL, only_marked: bool = False) -> dict:
+# Small, named waterholes count even when nobody says how long they last: collared
+# elephants in Etosha and Kruger use them in the dry season (docs/VALIDATION.md).
+# Larger water comes from GLWD, which knows salty lakes from fresh ones.
+MAX_NAMED_KM2 = 1.0
+# Names that say salt flat, dry lake or riverbed.
+_NOT_WATER_NAMES = re.compile(r"sebkh|sabkh|سبخة|\bchott\b|^شط|\bsalt\b|\bsalinas?\b|\bdry\b|^(oued|wadi|وادي)\b|\b(river|stream)$", re.IGNORECASE)
+
+
+def query_water(bbox: tuple, url: str = OVERPASS_URL, only_countable: bool = False) -> dict:
     """
     Every water feature in the box, with its shape.
 
     Args:
-        bbox        : (lon_min, lat_min, lon_max, lat_max).
-        only_marked : only those tagged intermittent=no or seasonal=no. Needed for a
-                      whole continent, where everything is far too much.
+        bbox           : (lon_min, lat_min, lon_max, lat_max).
+        only_countable : only what year_round_evidence could accept. Needed for a
+                         whole continent, where everything is far too much.
 
     Raises:
         requests.HTTPError: if the service refuses.
@@ -33,8 +44,12 @@ def query_water(bbox: tuple, url: str = OVERPASS_URL, only_marked: bool = False)
                     successful answer holding only part of the data.
     """
     lon_min, lat_min, lon_max, lat_max = bbox
-    marks = ('["intermittent"="no"]', '["seasonal"="no"]') if only_marked else ("",)
-    wanted = "".join(f"nwr{kind}{mark};" for kind in _KIND_FILTERS for mark in marks)
+    if only_countable:
+        # Named water as nodes and ways only: relations are nearly all big lakes, and huge.
+        filters = [("nwr", '["intermittent"="no"]'), ("nwr", '["seasonal"="no"]'), ("nw", '["name"][!"intermittent"][!"seasonal"]')]
+    else:
+        filters = [("nwr", "")]
+    wanted = "".join(f"{types}{kind}{mark};" for kind in _KIND_FILTERS for types, mark in filters)
     query = f"[out:json][timeout:120][bbox:{lat_min},{lon_min},{lat_max},{lon_max}];({wanted});out geom;"
 
     response = requests.post(url, data={"data": query}, headers={"User-Agent": "geodata-fetch/1.0"}, timeout=180)
@@ -60,6 +75,28 @@ def lasts_all_year(tags: dict) -> bool | None:
     """True if marked as lasting all year and nowhere contradicted, False if not, None if it does not say."""
     marks = [tags[t] for t in ("intermittent", "seasonal") if t in tags]
     return all(mark == "no" for mark in marks) if marks else None
+
+
+def year_round_evidence(tags: dict, area_km2: float) -> str | None:
+    """
+    Why water counts as lasting all year: "marked" if OpenStreetMap says so, "named" if it
+    does not say but is a small waterhole with a name. None if it does not count.
+
+    Springs must be marked: too few were near the tracked elephants to test them.
+    """
+    if not is_usable_water(tags):
+        return None
+    lasts = lasts_all_year(tags)
+    if lasts is not None:
+        return "marked" if lasts else None
+    name = tags.get("name", "").strip()
+    named = name and not _NOT_WATER_NAMES.search(name) and tags.get("natural") != "spring" and area_km2 <= MAX_NAMED_KM2
+    return "named" if named else None
+
+
+def element_areas_km2(elements: list[dict]) -> list[float]:
+    """Each element's area; 0 for a point."""
+    return (gpd.GeoSeries([element_shape(e) for e in elements], crs="EPSG:4326").to_crs(epsg=6933).area / 1e6).tolist()
 
 
 def element_shape(element: dict) -> BaseGeometry:

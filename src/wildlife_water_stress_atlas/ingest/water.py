@@ -381,8 +381,9 @@ class HydroRivers(WaterSource):
 
 class OSMYearRoundWater(WaterSource):
     """
-    Waterholes, ponds, reservoirs and springs that OpenStreetMap marks as year-round,
-    from the file scripts/fetch_osm_water.py writes. Salty ones are saline_lake.
+    Waterholes, ponds, reservoirs and springs taken to last all year: OpenStreetMap
+    marks them so, or they are small and named (osm_water.year_round_evidence). From
+    the file scripts/fetch_osm_water.py writes. Salty ones are saline_lake.
     """
 
     def load(self) -> gpd.GeoDataFrame:
