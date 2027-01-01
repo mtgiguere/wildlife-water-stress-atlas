@@ -153,6 +153,19 @@ def get_stressor_params(species: str, stressor_id: str) -> dict:
     return stressor.get("params", {})
 
 
+def get_dry_season_water_params(species: str) -> dict | None:
+    """
+    A species' water params for the driest month, or None if it has no dry-season limit.
+
+    The same settings with two changes: only water there all 12 months counts, and
+    the distance limit is the species' own dry_season_threshold_m.
+    """
+    params = get_stressor_params(species, "water")
+    if "dry_season_threshold_m" not in params:
+        return None
+    return {**params, "threshold_m": params["dry_season_threshold_m"], "min_months_water": 12}
+
+
 # ---------------------------------------------------------------------------
 # Validation
 # ---------------------------------------------------------------------------
@@ -193,11 +206,12 @@ def _validate_water_stressor(species: str, entry: dict) -> None:
             raise ValueError(f"{species}/{water_type}: type_weight must be a number between 0 (exclusive) and 1 (inclusive)")
 
     # A misspelled optional setting would otherwise be silently ignored.
-    unknown = params.keys() - {"threshold_m", "accessible_types", "type_weights"} - WATER_MINIMUMS.keys()
+    optional = {"dry_season_threshold_m", *WATER_MINIMUMS}
+    unknown = params.keys() - {"threshold_m", "accessible_types", "type_weights"} - optional
     if unknown:
-        raise ValueError(f"{species}: unknown water settings {sorted(unknown)}. Optional ones are {sorted(WATER_MINIMUMS)}")
+        raise ValueError(f"{species}: unknown water settings {sorted(unknown)}. Optional ones are {sorted(optional)}")
 
-    for param in WATER_MINIMUMS.keys() & params.keys():
+    for param in optional & params.keys():
         value = params[param]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value < float("inf"):
             raise ValueError(f"{species}: water {param} must be a positive number (leave it out for no limit)")

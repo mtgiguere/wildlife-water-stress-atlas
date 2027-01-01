@@ -43,7 +43,7 @@ are specific to the stressor:
 
 | stressor_id | kind | params |
 |---|---|---|
-| `water` | resource (stress rises with **distance** from water) | `threshold_m` (>0), `accessible_types` (array), `type_weights` (object, keys = accessible_types, floats in (0,1]). Optional: `min_flow_m3s`, `min_area_km2`, `min_months_water` (see the [user guide](../../../../docs/USER_GUIDE.md)). Any other key is an error |
+| `water` | resource (stress rises with **distance** from water) | `threshold_m` (>0), `accessible_types` (array), `type_weights` (object, keys = accessible_types, floats in (0,1]). Optional: `min_flow_m3s`, `min_area_km2`, `min_months_water`, `dry_season_threshold_m` (see the [user guide](../../../../docs/USER_GUIDE.md)). Any other key is an error |
 | `roads` | hazard (threat rises with **proximity**) | `threshold_m` (>0), `class_weights` (object, keys cover exactly `motorway, trunk, primary, secondary, tertiary, track, path`; floats in [0,1], 0.0 allowed) |
 | `settlements` | hazard (proximity) | `threshold_m` (>0), `class_weights` (keys cover exactly `city, town, village, hamlet`; floats in [0,1]) |
 

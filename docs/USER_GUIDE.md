@@ -104,6 +104,17 @@ setting out for no limit.
 "params": { "threshold_m": 15000, "min_flow_m3s": 0.1, "min_area_km2": 0.5, ... }
 ```
 
+### `dry_season_threshold_m` — "how far can it live from water in the dry season?" (optional)
+Water only, in metres. It adds a second score, `stress_water_dry`, worked out like the
+normal water score with two changes: only water that is there all 12 months counts, and
+this distance replaces `threshold_m`. Leave it out and the animal has no dry-season
+score. The score is separate: it is not part of the total. So far only the elephant has
+one (50 km, not yet reviewed by an ecologist).
+
+**It can read too high where people pump water.** Boreholes and park waterholes are not
+in our data, so places that depend on them, such as Etosha and Hwange, look drier than
+they are for the animals.
+
 What the data can and can't tell you:
 - Flow is a **yearly average**. A river that is dry for months can still pass.
 - Rivers are either year-round (12 months) or seasonal (counted as 11, the most it

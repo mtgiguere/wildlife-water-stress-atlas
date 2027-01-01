@@ -32,6 +32,7 @@ from wildlife_water_stress_atlas.config.species import WATER_MINIMUMS, get_stres
 def filter_accessible_water(
     water: gpd.GeoDataFrame,
     species: str,
+    params: dict | None = None,
 ) -> gpd.GeoDataFrame:
     """
     Filter water sources to only those accessible to a given species.
@@ -50,6 +51,8 @@ def filter_accessible_water(
         water   : GeoDataFrame with a 'type' column describing each water
                   source type (e.g. "river", "lake", "pan").
         species : Scientific name of the species (must exist in SPECIES_CONFIG).
+        params  : Water params to use instead of the species' year-round ones,
+                  e.g. get_dry_season_water_params(species).
 
     Returns:
         Filtered GeoDataFrame containing only accessible water source types.
@@ -62,7 +65,7 @@ def filter_accessible_water(
     """
     # Reads the water stressor's accessible_types from the species' stressors
     # list. Raises KeyError if the species (or its water stressor) is unknown.
-    params = get_stressor_params(species, "water")
+    params = params or get_stressor_params(species, "water")
     usable = water["water_type"].isin(params["accessible_types"])
 
     for param, column in WATER_MINIMUMS.items():

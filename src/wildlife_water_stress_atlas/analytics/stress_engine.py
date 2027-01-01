@@ -15,7 +15,7 @@ test_stress_engine.py). The current pipeline (scoring.py / threat_scoring.py)
 is untouched; migrating consumers onto this engine is a later phase.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from wildlife_water_stress_atlas.analytics.stressor_type_loader import load_stressor_types
@@ -68,7 +68,7 @@ def species_stressors(species: str) -> list[StressorConfig]:
     ]
 
 
-def score_stressor(species: str, stressor_id: str, measurement) -> float:
+def score_stressor(species: str, stressor_id: str, measurement, params: dict | None = None) -> float:
     """
     Scalar stress for ONE stressor of a species — the single per-view number the
     legacy scoring functions returned (scoring.water_stress_score,
@@ -80,6 +80,8 @@ def score_stressor(species: str, stressor_id: str, measurement) -> float:
         species     : Scientific name (must be in SPECIES_CONFIG).
         stressor_id : One of the species' configured stressors (e.g. "roads").
         measurement : The Measurement for that stressor (e.g. FeatureProximity).
+        params      : Params to use instead of the configured ones, e.g.
+                      get_dry_season_water_params(species).
 
     Returns:
         The stressor's stress value in [0, 1].
@@ -88,6 +90,8 @@ def score_stressor(species: str, stressor_id: str, measurement) -> float:
         KeyError / StopIteration: If species or stressor_id is not configured.
     """
     cfg = next(c for c in species_stressors(species) if c.stressor_id == stressor_id)
+    if params is not None:
+        cfg = replace(cfg, params=params)
     return STRESSOR_TYPES[stressor_id].score(measurement, cfg).value
 
 
