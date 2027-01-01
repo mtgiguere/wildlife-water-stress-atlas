@@ -139,8 +139,12 @@ those water sources weren't in the data. GLWD v2 now correctly captures them.
 | GIRES v1.0 | Table (`.dbf`) | Which of those rivers stop flowing for a month or more each year |
 | GLWD v2 | GeoTIFF (raster) | Wetlands, pans, floodplains, saline lakes |
 | JRC Global Surface Water | GeoTIFF tiles | Seasonal and ephemeral surface water |
+| OpenStreetMap (Overpass API) | REST API | Waterholes, ponds and reservoirs marked as holding water all year |
 | GBIF API | REST API | Species occurrence records (paginated, cached) |
 | Geofabrik / OpenStreetMap | GeoPackage (`.gpkg.zip`) | Major roads AND settlements (cities/towns/villages/hamlets) across Africa — the human pressure layers, both extracted from one download pass |
+
+OpenStreetMap data is © OpenStreetMap contributors, under the Open Database License
+(https://www.openstreetmap.org/copyright). Anything published from it must say so.
 
 GLWD v2 is the Global Lakes and Wetlands Database version 2 (Lehner et al.,
 2025), distributed under Creative Commons Attribution 4.0. It classifies
@@ -232,6 +236,7 @@ python scripts/export_settlement_threats.py
 #   postgresql+psycopg2://USER:PASSWORD@127.0.0.1:5433/wildlife_atlas
 # load_postgis.py REPLACES the water and occurrence tables.
 python scripts/fetch_river_seasonality.py
+python scripts/fetch_osm_water.py
 python scripts/build_scoring_water.py
 python scripts/load_postgis.py
 python scripts/export_stress_scores.py
@@ -251,6 +256,7 @@ Data files are not committed to git (too large). Required files:
 - `data/raw/water/rivers/ne_10m_rivers_lake_centerlines_scale_rank.shp` — Natural Earth rivers
 - `data/raw/water/rivers/HydroRIVERS_v10_af.gdb` — HydroSHEDS HydroRIVERS, Africa (scoring)
 - `data/raw/water/rivers/river_seasonality.csv` — which rivers run dry (built by fetch_river_seasonality.py)
+- `data/raw/water/osm/year_round_water.gpkg` — year-round waterholes (built by fetch_osm_water.py)
 - `data/raw/countries/ne_110m_admin_0_countries.shp` — Natural Earth countries (choropleth)
 - `data/raw/water/jrc_gsw/` — JRC Global Surface Water tiles (Africa)
 - `data/processed/gbif_*.gpkg` — cached GBIF records per species (built by prefetch_gbif.py)
@@ -294,7 +300,7 @@ npx playwright test --config=playwright.visual.config.ts
 ```
 
 CI runs the unit, database and Mapbox browser tests on every pull request, and checks
-the live GBIF, Geofabrik and GIRES services weekly. The Streamlit E2E tests run locally only.
+the live GBIF, Geofabrik, GIRES and OpenStreetMap services weekly. The Streamlit E2E tests run locally only.
 
 > Note: two bug classes escape the unit/DOM suites — external-format assumptions
 > (e.g. a data source's layer name) and WebGL visual rendering. Both are

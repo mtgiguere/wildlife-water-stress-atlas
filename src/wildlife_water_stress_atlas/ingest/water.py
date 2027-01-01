@@ -379,6 +379,28 @@ class HydroRivers(WaterSource):
         return chance
 
 
+class OSMYearRoundWater(WaterSource):
+    """
+    Waterholes, ponds, reservoirs and springs that OpenStreetMap marks as year-round,
+    from the file scripts/fetch_osm_water.py writes. Salty ones are saline_lake.
+    """
+
+    def load(self) -> gpd.GeoDataFrame:
+        """Load the file in the normalized schema."""
+        gdf = self._clip_to_bbox(gpd.read_file(self.filepath).to_crs("EPSG:4326"))
+        result = self._normalize(
+            gdf,
+            water_type="permanent_water",
+            mechanism=WaterMechanism.PERMANENT_SURFACE,
+            permanence="permanent",
+            reliability=1.0,
+            months_water=12,
+        )
+        result["source_id"] = gdf["osm_id"]
+        result.loc[gdf["salty"].astype(bool), "water_type"] = "saline_lake"
+        return result
+
+
 # ---------------------------------------------------------------------------
 # Raster Source Classes
 # ---------------------------------------------------------------------------
@@ -756,6 +778,7 @@ SOURCE_REGISTRY: dict[str, type[WaterSource]] = {
     "rivers": ShapefileRivers,
     "hydrorivers": HydroRivers,
     "lakes": ShapefileLakes,
+    "osm_year_round": OSMYearRoundWater,
     "glwd": GLWDWetlands,
     "jrc_gsw": JRCGlobalSurfaceWater,
 }

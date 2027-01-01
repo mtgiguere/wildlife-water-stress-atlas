@@ -11,8 +11,8 @@ write is mocked. An integration test checks the real layer is dense enough.
 
 FUNCTION COVERAGE:
 ------------------
-- build_scoring_water(base, rivers, lakes)
-- export_scoring_water(base_path, hydrorivers_path, seasonality_path, glwd_path, output_path)
+- build_scoring_water(base, rivers, lakes, waterholes)
+- export_scoring_water(base_path, hydrorivers_path, seasonality_path, glwd_path, osm_path, output_path)
 - main()
 - load_postgis.load_water()
 """
@@ -30,7 +30,7 @@ from shapely.geometry import LineString, MultiLineString, Point, box
 
 import scripts.export_stress as export_stress
 import scripts.load_postgis as load_postgis
-from scripts.build_scoring_water import BASE_WATER_PATH, GLWD_PATH, HYDRORIVERS_PATH, RIVER_SEASONALITY_PATH, SCORING_WATER_PATH, build_scoring_water, export_scoring_water, main
+from scripts.build_scoring_water import BASE_WATER_PATH, GLWD_PATH, HYDRORIVERS_PATH, OSM_WATER_PATH, RIVER_SEASONALITY_PATH, SCORING_WATER_PATH, build_scoring_water, export_scoring_water, main
 from wildlife_water_stress_atlas.analytics.water_access import filter_accessible_water, usable_water_sql
 from wildlife_water_stress_atlas.config.species import get_stressor_params
 
@@ -67,14 +67,16 @@ def paths(tmp_path, base):
     pixels = np.array([[1, 0, 3], [0, 0, 0], [9, 0, 0]], dtype=np.uint8)
     with rasterio.open(glwd_path, "w", driver="GTiff", width=3, height=3, count=1, dtype="uint8", crs="EPSG:4326", transform=Affine(2, 0, 20, 0, -2, 10)) as dst:
         dst.write(pixels, 1)
-    return base_path, rivers_path, seasonality_path, glwd_path, tmp_path / "out" / "scoring.gpkg"
+    osm_path = tmp_path / "osm.gpkg"
+    gpd.GeoDataFrame({"osm_id": ["node/1", "way/2"], "salty": [False, True]}, geometry=[Point(16, -19), box(17, -19, 17.1, -18.9)], crs="EPSG:4326").to_file(osm_path)
+    return base_path, rivers_path, seasonality_path, glwd_path, osm_path, tmp_path / "out" / "scoring.gpkg"
 
 
 def test_export_keeps_base_features_and_adds_every_river_and_lake(paths):
     export_scoring_water(*paths)
-    out = gpd.read_file(paths[4])
+    out = gpd.read_file(paths[5])
 
-    assert out["water_type"].value_counts().to_dict() == {"river": 2, "lake": 2, "permanent_water": 1}
+    assert out["water_type"].value_counts().to_dict() == {"river": 2, "lake": 2, "permanent_water": 2, "saline_lake": 1}
     assert set(out.columns) == SCHEMA
     assert out["source_id"].is_unique
     assert out.crs.to_epsg() == 4326
@@ -84,25 +86,34 @@ def test_export_keeps_base_features_and_adds_every_river_and_lake(paths):
 def test_export_records_the_size_of_each_source(paths):
     """Biologists set minimum sizes: flow for rivers, area for everything with one."""
     export_scoring_water(*paths)
-    out = gpd.read_file(paths[4])
+    out = gpd.read_file(paths[5])
     is_river = out["water_type"] == "river"
 
     assert sorted(out.loc[is_river, "flow_m3s"]) == pytest.approx([0.05, 120.0])
     assert out.loc[is_river, "area_km2"].isna().all()
     assert out.loc[~is_river, "flow_m3s"].isna().all()
     # One square degree at the equator is ~12,300 km2. Web Mercator would inflate lakes away from it.
-    assert out.loc[out["water_type"] == "permanent_water", "area_km2"].item() == pytest.approx(12_300, rel=0.01)
+    assert out.loc[out["source_id"] == "permanent_water_0", "area_km2"].item() == pytest.approx(12_300, rel=0.01)
 
 
 def test_a_species_needing_year_round_water_loses_the_seasonal_river(paths, monkeypatch):
     """min_months_water could never catch a river: every one said 12."""
     export_scoring_water(*paths)
-    out = gpd.read_file(paths[4])
+    out = gpd.read_file(paths[5])
     monkeypatch.setitem(get_stressor_params("Hippopotamus amphibius", "water"), "min_flow_m3s", 0.01)
     assert sorted(filter_accessible_water(out, "Hippopotamus amphibius").query("water_type == 'river'")["flow_m3s"]) == [0.05, 120.0]
 
     monkeypatch.setitem(get_stressor_params("Hippopotamus amphibius", "water"), "min_months_water", 12)
     assert filter_accessible_water(out, "Hippopotamus amphibius").query("water_type == 'river'")["flow_m3s"].tolist() == [120.0]
+
+
+def test_waterholes_are_year_round_and_salty_ones_are_kept_apart(paths):
+    export_scoring_water(*paths)
+    osm = gpd.read_file(paths[5]).query("source_id.str.startswith('osm_')").set_index("source_id")
+
+    assert osm["water_type"].to_dict() == {"osm_node/1": "permanent_water", "osm_way/2": "saline_lake"}
+    assert osm["months_water"].tolist() == [12, 12]
+    assert osm["permanence"].tolist() == ["permanent"] * 2
 
 
 def test_building_without_river_predictions_is_an_error(paths):
@@ -117,9 +128,15 @@ def test_salt_pans_are_separated_from_fresh_pans(base):
     pans["water_type"], pans["permanence"] = "pan", ["ephemeral", "seasonal"]
     pans["source_id"] = ["pan_0", "pan_1"]
 
-    out = build_scoring_water(pans, base.assign(source_id="r"), base.assign(source_id="l"))
+    out = build_scoring_water(pans, base.assign(source_id="r"), base.assign(source_id="l"), base.assign(source_id="o"))
 
-    assert dict(zip(out["source_id"], out["water_type"], strict=True)) == {"pan_0": "pan", "pan_1": "salt_pan", "hydrorivers_r": "permanent_water", "glwd_l": "permanent_water"}
+    assert dict(zip(out["source_id"], out["water_type"], strict=True)) == {
+        "pan_0": "pan",
+        "pan_1": "salt_pan",
+        "hydrorivers_r": "permanent_water",
+        "glwd_l": "permanent_water",
+        "osm_o": "permanent_water",
+    }
 
 
 def test_a_base_that_already_has_lakes_does_not_double_them(base):
@@ -127,6 +144,7 @@ def test_a_base_that_already_has_lakes_does_not_double_them(base):
         gpd.GeoDataFrame(pd.concat([base, base.assign(water_type="lake", source_id="lake_0")], ignore_index=True)),
         base.assign(water_type="river"),
         base.assign(water_type="lake"),
+        base.copy(),
     )
     assert (out["water_type"] == "lake").sum() == 1
 
@@ -136,23 +154,23 @@ def test_base_rivers_are_replaced(base):
     with_river = gpd.GeoDataFrame(pd.concat([base, base.assign(water_type="river", source_id="river_0")], ignore_index=True))
     rivers = base.assign(water_type="river", source_id="river_0", permanence="seasonal", months_water=11)
 
-    out = build_scoring_water(with_river, rivers, base.assign(water_type="lake"))
+    out = build_scoring_water(with_river, rivers, base.assign(water_type="lake"), base.copy())
 
     assert out.loc[out["water_type"] == "river", ["source_id", "permanence"]].to_numpy().tolist() == [["hydrorivers_river_0", "seasonal"]]
     assert out["source_id"].is_unique
 
 
-@pytest.mark.parametrize("empty", ["base", "rivers", "lakes"])
+@pytest.mark.parametrize("empty", ["base", "rivers", "lakes", "waterholes"])
 def test_an_empty_input_is_an_error(base, empty):
     """A silently missing source is how the sparse layer brought back false-red hippos."""
-    inputs = {"base": base, "rivers": base.copy(), "lakes": base.copy()}
+    inputs = {"base": base, "rivers": base.copy(), "lakes": base.copy(), "waterholes": base.copy()}
     inputs[empty] = base.iloc[:0]
     with pytest.raises(ValueError, match=empty):
         build_scoring_water(**inputs)
 
 
 def test_failed_build_leaves_the_existing_layer_untouched(paths):
-    output_path = paths[4]
+    output_path = paths[5]
     export_scoring_water(*paths)
     before = output_path.read_bytes()
 
@@ -165,7 +183,7 @@ def test_failed_build_leaves_the_existing_layer_untouched(paths):
 def test_main_uses_the_default_paths():
     with patch("scripts.build_scoring_water.export_scoring_water") as mock_export:
         main()
-    mock_export.assert_called_once_with(BASE_WATER_PATH, HYDRORIVERS_PATH, RIVER_SEASONALITY_PATH, GLWD_PATH, SCORING_WATER_PATH)
+    mock_export.assert_called_once_with(BASE_WATER_PATH, HYDRORIVERS_PATH, RIVER_SEASONALITY_PATH, GLWD_PATH, OSM_WATER_PATH, SCORING_WATER_PATH)
 
 
 def test_scoring_neither_reads_nor_writes_the_browser_display_layer():
@@ -254,3 +272,10 @@ def test_real_scoring_layer_knows_which_rivers_run_dry(name, lon, lat, permanenc
 def test_every_river_in_the_real_scoring_layer_has_a_flow():
     """One without came from another map, which labels every river year-round."""
     assert gpd.read_file(SCORING_WATER_PATH, where="water_type = 'river' AND flow_m3s IS NULL", rows=1).empty
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("name,lon,lat", [("Chudob, Etosha", 16.93, -18.86), ("Ngweshla, Hwange", 27.0, -19.0)])
+def test_real_scoring_layer_contains_year_round_waterholes(name, lon, lat):
+    near = gpd.read_file(SCORING_WATER_PATH, bbox=(lon - 0.15, lat - 0.15, lon + 0.15, lat + 0.15))
+    assert near["source_id"].str.startswith("osm_").any(), name
