@@ -2,6 +2,7 @@
   "scientific_name": "Crocodylus niloticus",
   "common_name": "Nile Crocodile",
   "realm": "freshwater",
+  "group": "Indicator",
   "daily_range_m": 5000,
   "water_dependency": "high",
   "icon_url": "https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f40a.png",

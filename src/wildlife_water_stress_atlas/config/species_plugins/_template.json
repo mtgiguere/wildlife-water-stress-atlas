@@ -2,6 +2,7 @@
   "scientific_name": "Genus species",
   "common_name": "Common Name",
   "realm": "terrestrial",
+  "group": "Herbivore",
   "emoji": "🐾",
   "daily_range_m": 30000,
   "water_dependency": "high",

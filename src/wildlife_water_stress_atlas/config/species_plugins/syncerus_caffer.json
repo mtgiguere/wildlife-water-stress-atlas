@@ -2,6 +2,7 @@
   "scientific_name": "Syncerus caffer",
   "common_name": "Cape Buffalo",
   "realm": "terrestrial",
+  "group": "Herbivore",
   "daily_range_m": 20000,
   "water_dependency": "high",
   "icon_url": "https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f403.png",

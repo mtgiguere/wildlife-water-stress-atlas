@@ -2,6 +2,7 @@
   "scientific_name": "Loxodonta africana",
   "common_name": "African Elephant",
   "realm": "terrestrial",
+  "group": "Megafauna",
   "daily_range_m": 50000,
   "water_dependency": "high",
   "icon_static_path": "app/static/Creative-Tail-Animal-elephant.svg.png",
