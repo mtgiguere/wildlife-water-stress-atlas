@@ -7,6 +7,10 @@ Spatial analytics for species and water relationships.
 import geopandas as gpd
 import numpy as np
 import pandas as pd
+import shapely
+from pyproj import Geod
+
+_GEOD = Geod(ellps="WGS84")
 
 
 def within_layer_extent(points: gpd.GeoDataFrame, layer: gpd.GeoDataFrame) -> pd.Series:
@@ -41,6 +45,34 @@ def within_layer_extent(points: gpd.GeoDataFrame, layer: gpd.GeoDataFrame) -> pd
     return (x >= min_x) & (x <= max_x) & (y >= min_y) & (y <= max_y)
 
 
+def _nearest(points: gpd.GeoDataFrame, features: gpd.GeoDataFrame, label: str) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Each point's distance in true metres to its nearest feature, and that feature's label.
+
+    The search runs on a Web Mercator map with a spatial index, which scales to millions
+    of features. That map stretches distances by 1 / cos(latitude), 20% at the Cape, so
+    the distance itself is then measured on the globe. The choice of nearest is not
+    affected in practice: the stretch is the same in every direction around a point.
+
+    Returns:
+        (distances, labels), one per point in order. NaN and None if there are no features.
+    """
+    distances = np.full(len(points), np.nan)
+    labels = np.full(len(points), None, dtype=object)
+    if len(points) == 0 or len(features) == 0:
+        return distances, labels
+
+    starts = points.geometry.to_crs(epsg=3857).to_numpy()
+    shapes = features.geometry.to_crs(epsg=3857)
+    which_point, which_feature = shapes.sindex.nearest(starts, return_all=False)
+    links = gpd.GeoSeries(shapely.shortest_line(starts[which_point], shapes.to_numpy()[which_feature]), crs=3857).to_crs(epsg=4326)
+    start, end = (shapely.get_coordinates(shapely.get_point(links.to_numpy(), i)) for i in (0, 1))
+
+    distances[which_point] = _GEOD.inv(start[:, 0], start[:, 1], end[:, 0], end[:, 1])[2]
+    labels[which_point] = features[label].to_numpy()[which_feature]
+    return distances, labels
+
+
 def add_distance_to_water(
     occurrences: gpd.GeoDataFrame,
     water: gpd.GeoDataFrame,
@@ -69,69 +101,31 @@ def add_distance_to_water(
         GeoDataFrame with distance_to_water (meters, the real distance rather
         than the effective one) and water_type columns, EPSG:4326. Both are null
         if the layer holds no usable type.
-
-    Note:
-        Distance is computed in EPSG:3857 (Web Mercator) for metric accuracy,
-        then the result is re-projected back to EPSG:4326 for consistency
-        with the rest of the pipeline.
-
-        Uses gpd.sjoin_nearest (STRtree spatial index) — ~O(points · log water)
-        rather than the O(points · water) of a per-point brute-force scan. Same
-        result as before, but it scales to dense hydrography (e.g. a full
-        HydroRIVERS network) without exploding, mirroring add_distance_to_road.
     """
-    occurrences_projected = occurrences.to_crs(epsg=3857)
-    water_projected = water.to_crs(epsg=3857)
-
+    occurrences = occurrences.to_crs(epsg=4326)
     if type_weights is not None:
-        return _add_best_usable_water(occurrences_projected, water_projected, type_weights).to_crs(epsg=4326)
-
-    # Carry the nearest source's type through, exactly as add_distance_to_road
-    # carries road_class. Every species config sets expert `type_weights` over
-    # water types (an elephant's pan is 0.4 against a river's 1.0); discarding
-    # the type here is what made an ephemeral pan score like a permanent lake.
-    # Older water layers predate the column, so its absence is not an error.
-    if "water_type" in water_projected.columns:
-        right = water_projected[["water_type", "geometry"]]
+        distances, types = _best_usable_water(occurrences, water, type_weights)
     else:
-        right = water_projected[["geometry"]].assign(water_type=None)
-
-    joined = gpd.sjoin_nearest(
-        occurrences_projected,
-        right,
-        how="left",
-        distance_col="distance_to_water",
-    )
-
-    # Equidistant water features produce duplicate rows for one occurrence — keep
-    # the first match per original occurrence so the row count is preserved.
-    joined = joined[~joined.index.duplicated(keep="first")]
-    joined = joined.drop(columns="index_right", errors="ignore")
-    if "distance_to_water" not in joined.columns:  # empty occurrences → no join rows
-        joined["distance_to_water"] = []
-
-    return joined.to_crs(epsg=4326)
+        # Older water layers predate the water_type column, so its absence is not an error.
+        typed = water if "water_type" in water.columns else water.assign(water_type=None)
+        distances, types = _nearest(occurrences, typed, "water_type")
+    return occurrences.assign(distance_to_water=distances, water_type=types)
 
 
-def _add_best_usable_water(occurrences: gpd.GeoDataFrame, water: gpd.GeoDataFrame, type_weights: dict[str, float]) -> gpd.GeoDataFrame:
-    """add_distance_to_water's type_weights branch; inputs already projected to meters."""
-    points = occurrences[["geometry"]].reset_index(drop=True)
-    best_effective = np.full(len(points), np.inf)
-    best_distance = np.full(len(points), np.nan)
-    best_type = np.full(len(points), None, dtype=object)
+def _best_usable_water(occurrences: gpd.GeoDataFrame, water: gpd.GeoDataFrame, type_weights: dict[str, float]) -> tuple[np.ndarray, np.ndarray]:
+    """add_distance_to_water's type_weights branch: (distances, types)."""
+    best_effective = np.full(len(occurrences), np.inf)
+    best_distance = np.full(len(occurrences), np.nan)
+    best_type = np.full(len(occurrences), None, dtype=object)
 
     for water_type, weight in type_weights.items():
-        sources = water.loc[water["water_type"] == water_type, ["geometry"]]
-        if sources.empty or points.empty:
-            continue
-        joined = gpd.sjoin_nearest(points, sources, how="left", distance_col="distance")
-        distance = joined.loc[~joined.index.duplicated(keep="first"), "distance"].to_numpy()  # ties repeat a point
-        better = distance / weight < best_effective
+        distance, _ = _nearest(occurrences, water[water["water_type"] == water_type], "water_type")
+        better = distance / weight < best_effective  # False where there is none (NaN)
         best_effective[better] = distance[better] / weight
         best_distance[better] = distance[better]
         best_type[better] = water_type
 
-    return occurrences.assign(distance_to_water=best_distance, water_type=best_type)
+    return best_distance, best_type
 
 
 def add_distance_to_road(
@@ -150,31 +144,9 @@ def add_distance_to_road(
         GeoDataFrame with two added columns:
             distance_to_road_m : meters to the nearest road
             road_class         : the class of that nearest road
-
-    Note:
-        Distance is computed in EPSG:3857 (Web Mercator) for metric accuracy,
-        then the result is re-projected back to EPSG:4326 for consistency
-        with the rest of the pipeline — mirrors add_distance_to_water().
     """
-    occurrences_projected = occurrences.to_crs(epsg=3857)
-    roads_projected = roads.to_crs(epsg=3857)
-
-    # sjoin_nearest uses a spatial index (STRtree), so this is
-    # ~O(points · log roads) rather than the O(points · roads) of a
-    # per-point brute-force scan — essential for continental road networks.
-    joined = gpd.sjoin_nearest(
-        occurrences_projected,
-        roads_projected[["road_class", "geometry"]],
-        how="left",
-        distance_col="distance_to_road_m",
-    )
-
-    # Equidistant roads produce duplicate rows for one occurrence — keep the
-    # first match per original occurrence so the row count is preserved.
-    joined = joined[~joined.index.duplicated(keep="first")]
-    joined = joined.drop(columns="index_right", errors="ignore")
-
-    return joined.to_crs(epsg=4326)
+    distances, classes = _nearest(occurrences, roads, "road_class")
+    return occurrences.to_crs(epsg=4326).assign(distance_to_road_m=distances, road_class=classes)
 
 
 def add_distance_to_settlement(
@@ -195,24 +167,6 @@ def add_distance_to_settlement(
         GeoDataFrame with two added columns:
             distance_to_settlement_m : meters to the nearest settlement
             settlement_class         : the class of that nearest settlement
-
-    Note:
-        Distance is computed in EPSG:3857 (Web Mercator) for metric accuracy,
-        then re-projected back to EPSG:4326 — mirrors add_distance_to_road().
     """
-    occurrences_projected = occurrences.to_crs(epsg=3857)
-    settlements_projected = settlements.to_crs(epsg=3857)
-
-    joined = gpd.sjoin_nearest(
-        occurrences_projected,
-        settlements_projected[["settlement_class", "geometry"]],
-        how="left",
-        distance_col="distance_to_settlement_m",
-    )
-
-    # Equidistant settlements produce duplicate rows for one occurrence — keep
-    # the first match per original occurrence so the row count is preserved.
-    joined = joined[~joined.index.duplicated(keep="first")]
-    joined = joined.drop(columns="index_right", errors="ignore")
-
-    return joined.to_crs(epsg=4326)
+    distances, classes = _nearest(occurrences, settlements, "settlement_class")
+    return occurrences.to_crs(epsg=4326).assign(distance_to_settlement_m=distances, settlement_class=classes)

@@ -17,7 +17,8 @@ def aggregate_stress_to_grid(
 
     Args:
         gdf: GeoDataFrame in EPSG:4326 with a water_stress_score column.
-        cell_size_meters: Grid cell size in meters.
+        cell_size_meters: Grid cell size in meters. Every cell covers the same area
+            (equal-area projection), so cells far from the equator are not square.
 
     Returns:
         GeoDataFrame of grid cells in EPSG:4326 with mean water_stress_score.
@@ -25,7 +26,7 @@ def aggregate_stress_to_grid(
     if gdf.empty:
         return gpd.GeoDataFrame(geometry=[], crs="EPSG:4326")
 
-    projected = gdf.to_crs(epsg=3857).copy()
+    projected = gdf.to_crs(epsg=6933).copy()
 
     projected["x_bin"] = (projected.geometry.x // cell_size_meters) * cell_size_meters
     projected["y_bin"] = (projected.geometry.y // cell_size_meters) * cell_size_meters
@@ -55,5 +56,5 @@ def aggregate_stress_to_grid(
     return gpd.GeoDataFrame(
         grouped,
         geometry="geometry",
-        crs="EPSG:3857",
+        crs="EPSG:6933",
     ).to_crs(epsg=4326)

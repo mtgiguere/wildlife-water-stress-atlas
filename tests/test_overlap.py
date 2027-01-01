@@ -3,9 +3,10 @@ import pandas as pd
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from shapely.geometry import LineString, Point, Polygon
+from pyproj import Geod
+from shapely.geometry import LineString, Point, Polygon, box
 
-from wildlife_water_stress_atlas.analytics.overlap import add_distance_to_water
+from wildlife_water_stress_atlas.analytics.overlap import add_distance_to_road, add_distance_to_settlement, add_distance_to_water
 
 
 def test_add_distance_to_water_adds_distance_column():
@@ -369,3 +370,51 @@ def test_adding_water_never_raises_stress(existing, added):
     before = _water_at(**existing)
     after = pd.concat([before, _water_at(**{added[0]: added[1]})], ignore_index=True)
     assert stress(after) <= stress(before) + 1e-9
+
+
+# ---------------------------------------------------------------------------
+# True distances: Web Mercator stretches them by 1 / cos(latitude), 20% at the Cape
+# ---------------------------------------------------------------------------
+
+_GEOD = Geod(ellps="WGS84")
+
+
+def _measure(kind, occurrences, features):
+    """Distance from each occurrence to the nearest feature, through each public function."""
+    if kind == "water":
+        return add_distance_to_water(occurrences, features.assign(water_type="river"))["distance_to_water"]
+    if kind == "usable water":
+        return add_distance_to_water(occurrences, features.assign(water_type="river"), type_weights={"river": 1.0})["distance_to_water"]
+    if kind == "roads":
+        return add_distance_to_road(occurrences, features.assign(road_class="primary"))["distance_to_road_m"]
+    return add_distance_to_settlement(occurrences, features.assign(settlement_class="town"))["distance_to_settlement_m"]
+
+
+_KINDS = ["water", "usable water", "roads", "settlements"]
+
+
+def _points(*coordinates):
+    return gpd.GeoDataFrame(geometry=[Point(c) for c in coordinates], crs="EPSG:4326")
+
+
+@pytest.mark.parametrize("latitude", [0, -19, -34, 36])
+@pytest.mark.parametrize("kind", _KINDS)
+def test_distance_is_true_metres_at_any_latitude(kind, latitude):
+    expected = _GEOD.line_length([20, 20.3], [latitude, latitude + 0.2])
+    assert _measure(kind, _points((20, latitude)), _points((20.3, latitude + 0.2))).tolist() == pytest.approx([expected], rel=1e-6)
+
+
+@pytest.mark.parametrize("kind", _KINDS)
+def test_distance_is_to_the_nearest_part_of_a_line_and_zero_inside_an_area(kind):
+    features = gpd.GeoDataFrame(geometry=[LineString([(20, -34), (21, -34)]), box(25, -34, 26, -33)], crs="EPSG:4326")
+    out = _measure(kind, _points((20.5, -34.1), (25.5, -33.5)), features)
+    assert out.tolist() == pytest.approx([_GEOD.line_length([20.5, 20.5], [-34.1, -34]), 0.0], rel=1e-4)
+
+
+@pytest.mark.parametrize("kind", _KINDS)
+@given(features=st.lists(st.tuples(st.floats(18, 22), st.floats(-36, -32)), min_size=1, max_size=8))
+@settings(max_examples=40, deadline=None)
+def test_the_nearest_feature_is_nearest_in_metres(kind, features):
+    """Within 2%: the search is on a flat map, which is very slightly off over hundreds of km."""
+    truth = min(_GEOD.inv(20, -34, x, y)[2] for x, y in features)
+    assert _measure(kind, _points((20, -34)), _points(*features)).item() == pytest.approx(truth, rel=0.02, abs=1)

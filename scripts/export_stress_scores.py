@@ -4,9 +4,9 @@ export_stress_scores.py
 Computes water stress scores for all species using PostGIS KNN nearest-neighbor
 queries and exports enriched GeoJSON for the Mapbox app.
 
-Replaces the slow in-memory GeoPandas nearest-neighbor approach with
-PostGIS GIST-indexed spatial queries — 21,900 elephants in ~2.5 seconds
-vs potentially hours with the old approach.
+Gives the same distances as the in-memory GeoPandas path (analytics/overlap.py);
+tests/test_postgis.py holds the two together.
+After updating, re-run load_postgis.py first: this needs its geography indexes to be fast.
 
 USAGE:
 ------
@@ -54,6 +54,7 @@ def knn_query(scientific_name: str) -> str:
     the same rule as overlap.add_distance_to_water(type_weights=...); an
     integration test holds the two together. Each type is its own literal
     subquery so Postgres can use that type's partial index (load_postgis).
+    Casting to geography makes "nearest" mean metres; on geometry it means degrees.
     usable_water_sql also rules out sources below the species' minimums.
 
     `covered` is the SQL form of overlap.within_layer_extent. LEFT JOIN so an
@@ -63,7 +64,7 @@ def knn_query(scientific_name: str) -> str:
     weights = get_water_type_weights(scientific_name)
     nearest_per_type = "\n        UNION ALL\n".join(
         f"""        (SELECT water_type, geometry, {float(weights[water_type])} AS weight FROM water_sources
-         WHERE {condition} ORDER BY o.geometry <-> geometry LIMIT 1)"""
+         WHERE {condition} ORDER BY o.geometry::geography <-> geometry::geography LIMIT 1)"""
         for water_type, condition in usable_water_sql(scientific_name).items()
     )
     return f"""
@@ -124,9 +125,6 @@ def score_water(occurrences: gpd.GeoDataFrame, scientific_name: str) -> gpd.GeoD
 def compute_stress_scores(engine, scientific_name: str) -> gpd.GeoDataFrame:
     """
     Run KNN nearest-neighbor query for one species and compute stress scores.
-
-    Uses PostGIS GIST index for fast spatial lookup — orders of magnitude
-    faster than in-memory GeoPandas nearest-neighbor.
 
     Args:
         engine: SQLAlchemy engine connected to PostGIS

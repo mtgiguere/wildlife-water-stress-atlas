@@ -30,12 +30,13 @@ def load_water(engine):
         gdf.to_postgis("water_sources", connection, if_exists="replace", index=False, chunksize=50_000)
         # export_stress_scores searches one water type at a time. Index the types
         # species can use even when absent, or proving absence scans everything.
+        # geography, not geometry: nearest in metres, where geometry means degrees.
         # Species minimums get their own indexes: changing one in a plugin still
         # scores correctly without a reload, just slower.
         conditions = {c for species in SPECIES_CONFIG for c in usable_water_sql(species).values()}
         conditions |= {f"water_type = '{t}'" for t in gdf["water_type"].unique()}
         for condition in sorted(conditions):
-            connection.execute(text(f"CREATE INDEX ON water_sources USING GIST (geometry) WHERE {condition}"))
+            connection.execute(text(f"CREATE INDEX ON water_sources USING GIST ((geometry::geography)) WHERE {condition}"))
         connection.execute(text("ANALYZE water_sources"))
     print(f"Done — {len(gdf)} features loaded")
 
