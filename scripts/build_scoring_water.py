@@ -12,8 +12,11 @@ The base is the FULL layer. water_africa_simplified.gpkg is what the apps draw:
 it drops every wetland, floodplain, pan and saline lake and coarsens shapes.
 The base cache has no freshwater lakes; river lines drawn through them hid that.
 
+scripts/fetch_river_seasonality.py supplies which rivers run dry each year.
+
 USAGE:
 ------
+    python scripts/fetch_river_seasonality.py   # once
     python scripts/build_scoring_water.py
     python scripts/load_postgis.py          # then load it for the POINTS export
 
@@ -33,6 +36,7 @@ from wildlife_water_stress_atlas.ingest.water import SCORING_WATER_PATH, GLWDWet
 
 BASE_WATER_PATH = Path("data/processed/water_africa.gpkg")
 HYDRORIVERS_PATH = Path("data/raw/water/rivers/HydroRIVERS_v10_af.gdb")
+RIVER_SEASONALITY_PATH = Path("data/raw/water/rivers/river_seasonality.csv")
 GLWD_PATH = Path("data/raw/water/glwd/GLWD_v2_0_main_class.tif")
 LAKE_CLASSES = {1, 3}  # freshwater lake, reservoir
 
@@ -52,7 +56,7 @@ def build_scoring_water(base: gpd.GeoDataFrame, rivers: gpd.GeoDataFrame, lakes:
 
     Args:
         base   : Normalized water features (WaterSource schema).
-        rivers : Normalized HydroRIVERS features (HydroRivers.load()).
+        rivers : Normalized HydroRIVERS features (HydroRivers.load()). Replaces any rivers in base.
         lakes  : Normalized GLWD lakes and reservoirs. Replaces any lakes in base.
 
     Raises:
@@ -63,11 +67,11 @@ def build_scoring_water(base: gpd.GeoDataFrame, rivers: gpd.GeoDataFrame, lakes:
         if layer.empty:
             raise ValueError(f"{name} water layer is empty")
 
-    # Both layers number their rivers from river_0.
     rivers = rivers.assign(source_id="hydrorivers_" + rivers["source_id"].astype(str), mechanism=rivers["mechanism"].astype(str))
     lakes = lakes.assign(source_id="glwd_" + lakes["source_id"].astype(str), mechanism=lakes["mechanism"].astype(str))
 
-    base = base[base["water_type"] != "lake"].copy()
+    # The base's own rivers (Natural Earth) all say year-round and would hide HydroRIVERS' seasonal ones.
+    base = base[~base["water_type"].isin(["lake", "river"])].copy()
     # Bases cached before the salt_pan type call both kinds "pan"; only salt pans are seasonal.
     base.loc[(base["water_type"] == "pan") & (base["permanence"] == "seasonal"), "water_type"] = "salt_pan"
 
@@ -77,10 +81,10 @@ def build_scoring_water(base: gpd.GeoDataFrame, rivers: gpd.GeoDataFrame, lakes:
     return combined
 
 
-def export_scoring_water(base_path: Path, hydrorivers_path: Path, glwd_path: Path, output_path: Path) -> None:
+def export_scoring_water(base_path: Path, hydrorivers_path: Path, seasonality_path: Path, glwd_path: Path, output_path: Path) -> None:
     """Build the scoring layer and write it, replacing any existing one only on success."""
     lakes = GLWDWetlands(filepath=str(glwd_path), bbox=AFRICA_BBOX, region="africa", water_classes=LAKE_CLASSES).load()
-    rivers = HydroRivers(filepath=str(hydrorivers_path), region="africa").load()
+    rivers = HydroRivers(filepath=str(hydrorivers_path), region="africa", seasonality_path=str(seasonality_path)).load()
     combined = build_scoring_water(gpd.read_file(base_path), rivers, lakes)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -92,7 +96,7 @@ def export_scoring_water(base_path: Path, hydrorivers_path: Path, glwd_path: Pat
 
 
 def main() -> None:
-    export_scoring_water(BASE_WATER_PATH, HYDRORIVERS_PATH, GLWD_PATH, SCORING_WATER_PATH)
+    export_scoring_water(BASE_WATER_PATH, HYDRORIVERS_PATH, RIVER_SEASONALITY_PATH, GLWD_PATH, SCORING_WATER_PATH)
 
 
 if __name__ == "__main__":  # pragma: no cover

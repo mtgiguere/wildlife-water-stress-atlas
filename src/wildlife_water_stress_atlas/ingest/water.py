@@ -30,9 +30,10 @@ Every source class produces these columns:
     water_type   : str   — "river", "lake", "pan", "wetland", "floodplain",
                            "surface_water", etc.
     mechanism    : WaterMechanism enum — how the water gets there
-    permanence   : str   — "permanent" | "seasonal" | "ephemeral"
+    permanence   : str   — "permanent" | "seasonal" | "ephemeral" | "unknown"
     reliability  : float (0.0–1.0) — how reliably water is present
-    months_water : int   (1–12) — typical months per year water is present
+    months_water : int   (1–12) — typical months per year water is present;
+                           null if unknown
     region       : str   — geographic region label (e.g. "africa")
 
 HydroRivers adds flow_m3s (mean annual discharge), and the scoring layer adds
@@ -318,16 +319,29 @@ class HydroRivers(WaterSource):
     Earth centerlines — the density that makes distance-to-water accurate for
     animals that live in small/seasonal rivers (e.g. hippos, which otherwise read
     as ~14 km from "mapped" water when they're sitting in it). We read only the
-    geometry and DIS_AV_CMS, to stay memory-lean over 1.5M lines.
+    geometry and two columns, to stay memory-lean over 1.5M lines.
 
     flow_m3s is a yearly AVERAGE: a river that runs dry for months can still have
-    a healthy one. months_water is 12 for every segment because HydroRIVERS does
-    not say which are seasonal.
+    a healthy one. Which rivers run dry comes from seasonality_path, the file
+    scripts/fetch_river_seasonality.py writes:
+
+        seasonal  : likely to stop flowing for 30+ days a year, or no average flow.
+                    months_water is 11, the most it can be.
+        permanent : not likely to. months_water is 12.
+        unknown   : no prediction. months_water is null.
+
+    "Stops flowing" is not "no water": pools can remain, and elephants dig.
     """
+
+    SEASONAL_PROBABILITY = 0.5  # the cut-off GIRES uses for its own yes/no class
+
+    def __init__(self, *args, seasonality_path: str | None = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.seasonality_path = seasonality_path
 
     def load(self) -> gpd.GeoDataFrame:
         """Load the HydroRIVERS geodatabase: the normalized schema plus flow_m3s."""
-        gdf = gpd.read_file(self.filepath, columns=["DIS_AV_CMS"])
+        gdf = gpd.read_file(self.filepath, columns=["HYRIV_ID", "DIS_AV_CMS"])
 
         if gdf.crs is None:
             gdf = gdf.set_crs("EPSG:4326")
@@ -340,12 +354,29 @@ class HydroRivers(WaterSource):
             gdf,
             water_type="river",
             mechanism=WaterMechanism.PERMANENT_SURFACE,
-            permanence="permanent",
+            permanence="unknown",
             reliability=1.0,
             months_water=12,
         )
         result["flow_m3s"] = gdf["DIS_AV_CMS"].astype(float)
+
+        chance_dry = self._chance_dry(gdf)
+        seasonal = (chance_dry >= self.SEASONAL_PROBABILITY) | (result["flow_m3s"] == 0)
+        result.loc[chance_dry.notna(), "permanence"] = "permanent"
+        result.loc[seasonal, "permanence"] = "seasonal"
+        result["months_water"] = result["permanence"].map({"permanent": 12, "seasonal": 11}).astype("Int64")
+        result["mechanism"] = result["mechanism"].mask(seasonal, WaterMechanism.SEASONAL_SURFACE)
         return result
+
+    def _chance_dry(self, gdf: gpd.GeoDataFrame) -> pd.Series:
+        """Chance each river stops flowing for 30+ days a year; null where not predicted."""
+        if self.seasonality_path is None:
+            return pd.Series(np.nan, index=gdf.index)
+        predictions = pd.read_csv(self.seasonality_path, index_col="HYRIV_ID")["predprob30"]
+        chance = gdf["HYRIV_ID"].map(predictions)
+        if len(gdf) and chance.isna().all():
+            raise ValueError(f"{self.seasonality_path} matches none of the rivers in {self.filepath}")
+        return chance
 
 
 # ---------------------------------------------------------------------------

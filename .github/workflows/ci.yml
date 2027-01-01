@@ -141,5 +141,5 @@ jobs:
       - name: Install locked dependencies
         run: python -m pip install --upgrade pip && pip install -r requirements-dev.txt && pip install --no-deps -e .
 
-      - name: Check the real GBIF and Geofabrik
-        run: pytest -m integration --no-cov tests/test_gbif.py tests/test_fetch_road_data_integration.py
+      - name: Check the real GBIF, Geofabrik and GIRES
+        run: pytest -m integration --no-cov tests/test_gbif.py tests/test_fetch_road_data_integration.py tests/test_fetch_river_seasonality.py

@@ -106,12 +106,16 @@ setting out for no limit.
 
 What the data can and can't tell you:
 - Flow is a **yearly average**. A river that is dry for months can still pass.
-- Every river is assumed to hold water 12 months a year, so `min_months_water`
-  does not catch seasonal rivers. For other types it is estimated from the type.
+- Rivers are either year-round (12 months) or seasonal (counted as 11, the most it
+  can be: how many months they are dry is not known). So `"min_months_water": 12`
+  leaves out seasonal rivers, and any lower number keeps them.
+- "Seasonal" is a model's prediction that a river stops flowing for 30 or more days
+  a year, not a measurement. It is sometimes wrong: it calls the Sabie seasonal.
+  Pools can also remain after a river stops.
+- For other water types, months are estimated from the type.
 - A large wetland may be mapped as several touching pieces, each with its own area.
 - There is no depth, volume or measured salinity.
-- A source with no value for a setting passes it (a few large rivers outside the
-  HydroRIVERS network have no flow).
+- A source with no value for a setting passes it (a lake has no flow).
 
 ---
 
