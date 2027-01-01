@@ -146,6 +146,9 @@ those water sources weren't in the data. GLWD v2 now correctly captures them.
 OpenStreetMap data is © OpenStreetMap contributors, under the Open Database License
 (https://www.openstreetmap.org/copyright). Anything published from it must say so.
 
+How well the water map matches where collared elephants really go is in
+[docs/VALIDATION.md](docs/VALIDATION.md).
+
 GLWD v2 is the Global Lakes and Wetlands Database version 2 (Lehner et al.,
 2025), distributed under Creative Commons Attribution 4.0. It classifies
 inland water into 33 types at 500m resolution.

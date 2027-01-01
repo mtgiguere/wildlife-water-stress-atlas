@@ -463,7 +463,7 @@ everything, 5.9 km with year-round types and rivers >= 1 m3/s, 23.4 km with no r
 
 - [x] River seasonality. GIRES `predprob30`, joined on `HYRIV_ID`, instead of
       RiverATLAS lowest-month flow: on 26 well-known rivers (chosen by us) it was right
-      for 25, lowest-month flow for 18. Known miss: the Sabie, called seasonal.
+      for 25, lowest-month flow for 18. Too kind: see Kruger's rivers below.
 - [x] Dry-season scoring (branch `feat/dry-season-scoring`): `dry_season_threshold_m` in
       the animal's file gives `stress_water_dry` in the STRESS export, outside the total.
       Elephant only. On 1,500 random sightings its mean goes from 0.004 (year-round) to
@@ -479,6 +479,11 @@ everything, 5.9 km with year-round types and rivers >= 1 m3/s, 23.4 km with no r
       marks year-round. Decided 2027-01-01: unmarked water does not count, wells are out.
       Elephant dry-season stress: Etosha 0.94 → 0.41, Hwange 0.65 → 0.31, Kruger 0.29 →
       0.28 (every sighting in each park); 0.306 → 0.263 over the 1,500-sighting sample.
+- [x] Checked against GPS-collared elephants (branch `feat/gps-validation`, see
+      `docs/VALIDATION.md`). Our rule explains 20% of dry-season drinking periods in
+      Etosha and 12% in Kruger; adding unmarked waterholes that have a name, 68% and 52%.
+- [ ] **Decide: count unmarked waterholes that have a name?** The evidence says yes
+- [ ] Kruger's main rivers (Sabie, Crocodile, Olifants, Letaba) are all called seasonal
 - [ ] Show where unmarked waterholes could change the answer. In Kruger, counting all not
       marked dry would take the elephant from 0.28 to roughly 0.06
 - [ ] A file of known pumped waterholes, each with a source. OpenStreetMap marks some as

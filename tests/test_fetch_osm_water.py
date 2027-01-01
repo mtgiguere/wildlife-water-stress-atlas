@@ -13,7 +13,8 @@ import geopandas as gpd
 import pytest
 from shapely.geometry import Point
 
-from scripts.fetch_osm_water import OVERPASS_URL, fetch_osm_water, is_year_round_water, query_overpass
+from scripts.fetch_osm_water import fetch_osm_water
+from wildlife_water_stress_atlas.ingest.osm_water import is_usable_water, lasts_all_year, query_water
 
 
 @pytest.fixture
@@ -106,7 +107,7 @@ def test_fetch_writes_usable_water_with_its_shape_and_source(tmp_path, serve):
     ],
 )
 def test_only_open_water_marked_year_round_counts(tags, usable):
-    assert is_year_round_water(tags) is usable
+    assert bool(is_usable_water(tags) and lasts_all_year(tags)) is usable
 
 
 @pytest.mark.parametrize(
@@ -125,7 +126,14 @@ def test_an_incomplete_answer_keeps_the_old_file(tmp_path, serve, answer, status
     assert out.read_text() == "old"
 
 
+def test_water_that_does_not_say_is_told_apart_from_water_that_dries_up():
+    assert lasts_all_year({"natural": "water"}) is None
+    assert lasts_all_year({"natural": "water", "intermittent": "yes"}) is False
+
+
 @pytest.mark.integration
 def test_the_live_service_knows_etosha_waterholes():
-    elements = query_overpass(OVERPASS_URL, bbox=(15.5, -19.3, 17.2, -18.4))["elements"]
-    assert sum(is_year_round_water(e.get("tags", {})) for e in elements) >= 10
+    elements = query_water((15.5, -19.3, 17.2, -18.4))["elements"]
+    usable = [e["tags"] for e in elements if is_usable_water(e.get("tags", {}))]
+    assert sum(lasts_all_year(t) is True for t in usable) >= 10
+    assert sum(lasts_all_year(t) is None and "name" in t for t in usable) >= 10
