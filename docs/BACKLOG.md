@@ -119,8 +119,11 @@ data for.**
 - [ ] **Water salinity as a measured value** (`max_salinity`). Needs a dataset.
       Frogs are the main case: river mouths and mildly salty wetlands count as
       fresh today. Apply it as a hard cutoff ("a cliff, not a line").
-- [ ] **Seasonal rivers.** Flow is a yearly average and every river is assumed to
-      hold water 12 months, so `min_months_water` cannot catch a seasonal one.
+- [x] **Seasonal rivers** (branch `feat/river-seasonality`). `HydroRivers` marks a
+      river seasonal when GIRES (Messager et al. 2021) gives it a 50%+ chance of
+      stopping for 30+ days a year, or when its average flow is zero. 63% of the
+      segments GIRES covers are. No species asks for year-round water yet, so no
+      score changes until dry-season scoring.
 - [ ] **Check HydroLAKES** for lake volume and depth.
 - [x] **Geofabrik downloads work again.** Each country moved into its own folder, so
       every road and settlement download returned 404.
@@ -173,7 +176,7 @@ for that is the per-feature `permanence` / `months_water` the water schema
 already carries (and still does not use), not a per-type weight that also
 encodes suitability. An ecologist should decide.
 
-**⚠️ HydroRIVERS segments still count as year-round water for nine species.** 45% of
+**⚠️ Tiny HydroRIVERS segments still count as water for nine species.** 45% of
 them average under 0.1 m³/s and 10% have zero mean discharge. Only hippo and
 crocodile set `min_flow_m3s`; an ecologist should set it for the rest.
 
@@ -457,7 +460,9 @@ alone changes nothing. Median elephant-range distance to water is 1.0 km countin
 everything, 5.9 km with year-round types and rivers >= 1 m3/s, 23.4 km with no rivers
 (4,000 random 10 km squares within 50 km of a sighting). The 300 km limit hides the rest.
 
-- [ ] River seasonality (RiverATLAS lowest-month flow; confirm how it joins to HydroRIVERS)
+- [x] River seasonality. GIRES `predprob30`, joined on `HYRIV_ID`, instead of
+      RiverATLAS lowest-month flow: on 26 well-known rivers (chosen by us) it was right
+      for 25, lowest-month flow for 18. Known miss: the Sabie, called seasonal.
 - [ ] Dry-season scoring, shown separately from the year-round average
 - [ ] Range per species: derive-from-points default + optional IUCN polygon override
 - [ ] Score a grid/surface over the range (not just occurrence points)

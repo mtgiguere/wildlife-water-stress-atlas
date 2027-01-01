@@ -15,6 +15,7 @@ Coverage targets:
 import warnings
 
 import geopandas as gpd
+import pandas as pd
 import pytest
 from shapely.geometry import LineString, Polygon
 
@@ -419,6 +420,46 @@ def test_hydrorivers_produces_normalized_river_schema(monkeypatch, mock_rivers_g
         assert col in result.columns
     assert (result["water_type"] == "river").all()
     assert (result["flow_m3s"] == 0.25).all()
+
+
+@pytest.fixture
+def rivers_and_predictions(tmp_path):
+    """Real files: likely dry, exactly at the cut-off, likely wet, no prediction, and no flow at all."""
+    rivers, predictions = tmp_path / "rivers.gpkg", tmp_path / "seasonality.csv"
+    gpd.GeoDataFrame(
+        {"HYRIV_ID": [1, 2, 3, 4, 5], "DIS_AV_CMS": [89.5, 2.0, 300.0, 7.0, 0.0]},
+        geometry=[LineString([(i, 0), (i, 1)]) for i in range(5)],
+        crs="EPSG:4326",
+    ).to_file(rivers)
+    # Out of order, so matching by position instead of ID would fail.
+    pd.DataFrame({"HYRIV_ID": [3, 2, 1], "predprob30": [0.3, 0.5, 0.74]}).to_csv(predictions, index=False)
+    return rivers, predictions
+
+
+def test_rivers_that_stop_for_a_month_are_seasonal(rivers_and_predictions):
+    """89.5 m3/s is the Limpopo: a big yearly average that still runs dry."""
+    rivers, predictions = rivers_and_predictions
+    out = HydroRivers(str(rivers), seasonality_path=str(predictions)).load()
+
+    assert out["permanence"].tolist() == ["seasonal", "seasonal", "permanent", "unknown", "seasonal"]
+    assert out["months_water"].fillna(-1).tolist() == [11, 11, 12, -1, 11]
+    assert [m.name for m in out["mechanism"]] == ["SEASONAL_SURFACE", "SEASONAL_SURFACE", "PERMANENT_SURFACE", "PERMANENT_SURFACE", "SEASONAL_SURFACE"]
+
+
+def test_rivers_without_predictions_are_not_called_year_round(rivers_and_predictions):
+    out = HydroRivers(str(rivers_and_predictions[0])).load()
+
+    assert out["permanence"].tolist() == ["unknown"] * 4 + ["seasonal"]
+    assert out["months_water"].isna().tolist() == [True] * 4 + [False]
+
+
+def test_predictions_for_other_rivers_are_an_error(rivers_and_predictions):
+    """The wrong region's file would otherwise quietly leave every river unknown."""
+    rivers, predictions = rivers_and_predictions
+    pd.DataFrame({"HYRIV_ID": [99], "predprob30": [0.9]}).to_csv(predictions, index=False)
+
+    with pytest.raises(ValueError, match="none of the rivers"):
+        HydroRivers(str(rivers), seasonality_path=str(predictions)).load()
 
 
 def test_hydrorivers_registered_in_source_registry():
