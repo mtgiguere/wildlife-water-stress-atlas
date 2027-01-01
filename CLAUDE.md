@@ -38,6 +38,20 @@ This document contains real bugs from a prior project that were caused by writin
 
 The RED step is not optional. Skipping it means you are doing TAD, not TDD.
 
+## The Eight Rules
+
+Each one comes from a mistake this project made several times (see the last
+addendum of `docs/TDD_CONTRACT.md`).
+
+1. **Fix the pattern.** Every bug fix includes a search for the same bug elsewhere, listed in the PR.
+2. **No mock-only boundaries.** SQL, file formats and APIs each need one test against the real thing, run in CI.
+3. **Wired or deleted.** Every config field needs a test showing that changing it changes the output.
+4. **One rule, one implementation.** If two are unavoidable, a test must compare them.
+5. **Missing is never a number.** Every new data path gets a "no data" test, from source to map.
+6. **Shipped data comes from a committed script,** and records its inputs and date.
+7. **Versions are locked** in `requirements-dev.txt` and `package-lock.json`, and CI runs weekly on `main`.
+8. **Docs change in the same PR,** and no hand-typed test counts.
+
 ---
 
 ## Architecture
@@ -72,7 +86,9 @@ docs/TDD_CONTRACT.md               # Read this before coding (has a road-threat 
 
 - **`config/species.py`** is the single source of truth for all species parameters. Never hardcode species data elsewhere.
 - **Water source types** use a normalized schema across all ingest paths.
-- **Integration tests** are marked `@pytest.mark.integration` and skipped in CI (require real data files on disk).
+- **Integration tests** are marked `@pytest.mark.integration` and need local data files, the loaded database or the network. CI runs the network ones weekly.
+- **Database tests** are marked `@pytest.mark.postgis`. They load a tiny dataset into an empty PostGIS and run in CI on every PR. They replace tables, so they only accept a database named `*_test`.
+- **No database password in the repo.** Scripts read `WILDLIFE_ATLAS_DB_URL` (`utils/database.py`).
 - **Mathematical/algorithmic functions** use Hypothesis property-based tests, not seed-based assertions.
 
 ---
@@ -80,6 +96,16 @@ docs/TDD_CONTRACT.md               # Read this before coding (has a road-threat 
 ## Commands
 
 ```bash
+# Set up: locked versions, then the Ruff commit hook
+pip install -r requirements-dev.txt && pip install --no-deps -e .
+pre-commit install
+
+# After changing dependencies in pyproject.toml
+uv pip compile pyproject.toml --extra dev --universal --python-version 3.12 -o requirements-dev.txt
+
+# Database tests, against a throwaway container (command in tests/test_postgis.py)
+pytest -m postgis --no-cov
+
 # Unit tests
 pytest
 
@@ -93,13 +119,10 @@ ruff format .
 # E2E tests (Streamlit)
 npx playwright test --config=playwright.config.ts
 
-# E2E tests (Mapbox — DOM). NOTE: this config has NO webServer block; it expects
-# a static server already running on :3000. Start one first:
-#   (cd apps/mapbox && python -m http.server 3000)
+# E2E tests (Mapbox — DOM). Starts its own static server. Add --shard=1/3 etc. to split.
 npx playwright test --config=playwright.mapbox.config.ts
 
-# Visual guards (Mapbox — SwiftShader/WebGL). This config DOES start its own
-# server, so no manual step is needed.
+# Visual guards (Mapbox — SwiftShader/WebGL). Also starts its own server.
 npx playwright test --config=playwright.visual.config.ts
 ```
 
@@ -114,5 +137,5 @@ npx playwright test --config=playwright.visual.config.ts
 | Frontend (static) | Mapbox GL JS, vanilla JS |
 | Testing | pytest, pytest-cov, Hypothesis, Playwright |
 | Lint | Ruff (line-length 200, Py312 target) |
-| CI | GitHub Actions — lint + test + pip-audit on push/PR to main |
+| CI | GitHub Actions — lint, unit, PostGIS, browser and pip-audit on push/PR to main; weekly run adds live GBIF and Geofabrik checks |
 | Optional DB | PostgreSQL + PostGIS via SQLAlchemy + GeoAlchemy2 |

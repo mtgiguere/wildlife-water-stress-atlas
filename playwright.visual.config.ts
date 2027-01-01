@@ -6,9 +6,8 @@ import { defineConfig, devices } from '@playwright/test';
 // normal screenshot is black even when everything works (see the road-threat
 // addendum in docs/TDD_CONTRACT.md, Blind spot B).
 //
-// This is a reality-dependent guard: it needs a real GPU-less WebGL stack and
-// the live Mapbox basemap, so — like the roads-download integration test — it
-// runs on demand, NOT in CI:
+// It needs a real GPU-less WebGL stack and the live Mapbox basemap. CI runs it on
+// every pull request. Locally:
 //
 //     npx playwright test --config=playwright.visual.config.ts
 //
@@ -18,11 +17,12 @@ export default defineConfig({
   testMatch: '**/test_mapbox_visual.spec.ts',
   timeout: 120000,
   expect: { timeout: 30000 },
-  fullyParallel: false,
+  fullyParallel: true,    // lets --shard split the tests; still one worker at a time
   workers: 1,
   reporter: 'list',
   use: {
     baseURL: 'http://localhost:3000',
+    trace: 'retain-on-failure',
     viewport: { width: 1400, height: 900 },
     launchOptions: {
       args: [
@@ -39,6 +39,7 @@ export default defineConfig({
   ],
   webServer: {
     command: 'python -m http.server 3000',
+    stderr: 'ignore', // one line per request
     cwd: './apps/mapbox',
     url: 'http://localhost:3000',
     reuseExistingServer: true,

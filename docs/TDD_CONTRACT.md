@@ -495,3 +495,26 @@ A scoped audit of the scoring + validation core (2026-07) bore this out:
 The refrain is now: green is a *claim*, not *evidence*. The evidence is the
 observed RED — whether from the classic RED-first step, a deliberate break of a
 visual guard, or a mutant that your suite failed to kill.
+
+## Addendum — The Eight Rules (2026-12)
+
+A review of every bug so far found the same few causes coming back:
+
+| Pattern | Examples |
+|---|---|
+| Missing data treated as a real value | Truncated flamingo download; water, road and settlement scores outside the mapped area |
+| We dropped our own columns | `month` (five scripts, then again in the SQL), settlement `name`, `water_type` |
+| Config or code written, tested, never used | `type_weights`, `accessible_types`, `source` / `validated` |
+| Tests that only agree with themselves | A mocked database passed while the real query could not run |
+| Tool versions drifting | Ruff, Pillow, SQLAlchemy, Playwright |
+
+They repeated because we fixed the instance and not the pattern. So:
+
+1. **Fix the pattern.** Every bug fix includes a search for the same bug elsewhere, listed in the PR.
+2. **No mock-only boundaries.** SQL, file formats and APIs each need one test against the real thing, run in CI.
+3. **Wired or deleted.** Every config field needs a test showing that changing it changes the output.
+4. **One rule, one implementation.** If two are unavoidable, a test must compare them.
+5. **Missing is never a number.** Every new data path gets a "no data" test, from source to map.
+6. **Shipped data comes from a committed script,** and records its inputs and date.
+7. **Versions are locked** in `requirements-dev.txt` and `package-lock.json`, and CI runs weekly on `main`.
+8. **Docs change in the same PR,** and no hand-typed test counts.

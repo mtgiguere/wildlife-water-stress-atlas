@@ -120,7 +120,7 @@ _NAME_COL = "name"
 
 def get_geofabrik_url(country_slug: str) -> str:
     """Build the Geofabrik download URL for a country's GeoPackage."""
-    return f"{GEOFABRIK_BASE}/{country_slug}-latest-free.gpkg.zip"
+    return f"{GEOFABRIK_BASE}/{country_slug}/{country_slug}-latest-free.gpkg.zip"
 
 
 def download_gpkg_zip(url: str) -> bytes:

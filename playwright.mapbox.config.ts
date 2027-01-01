@@ -7,12 +7,12 @@ export default defineConfig({
   expect: {
     timeout: 30000,       // 30 seconds for assertions
   },
-  fullyParallel: false,
+  fullyParallel: true,    // lets --shard split the tests; still one worker at a time
   workers: 1,
-  reporter: 'html',
+  reporter: process.env.CI ? 'list' : 'html',
   use: {
     baseURL: 'http://localhost:3000',
-    trace: 'on-first-retry',
+    trace: 'retain-on-failure',
   },
   projects: [
     {
@@ -20,4 +20,12 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
   ],
+  webServer: {
+    command: 'python -m http.server 3000',
+    stderr: 'ignore', // one line per request
+    cwd: './apps/mapbox',
+    url: 'http://localhost:3000',
+    reuseExistingServer: true,
+    timeout: 30000,
+  },
 });
