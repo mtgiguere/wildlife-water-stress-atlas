@@ -136,9 +136,9 @@ data for.**
 - [ ] **21 African countries with sightings have almost no road data**, so 8,863 of
       127,479 sightings (7%) are measured against roads in other countries, mostly
       reading "no threat". Benin (5,360) is the largest. Cameroon is in
-      `TARGET_COUNTRIES` but its download was silently lost; the other 20 were never
-      listed. `within_layer_extent` is a bounding box and cannot see these holes. List
-      every African country before the refresh. Settlements currently cover 6 countries
+      `TARGET_COUNTRIES` but its download was silently lost; the other 20 were not listed
+      until `feat/all-african-countries`. `within_layer_extent` is a bounding box and
+      cannot see these holes. Closes when the layers are re-fetched (about 22 GB). Settlements currently cover 6 countries
       (33,771 sightings without).
 - [ ] **Streamlit browser tests are out of date.** They expect the old elephant-only
       app; it now opens on Cheetah. Update them, then decide whether CI runs them (they

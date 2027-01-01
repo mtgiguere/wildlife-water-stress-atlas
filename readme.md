@@ -138,7 +138,7 @@ those water sources weren't in the data. GLWD v2 now correctly captures them.
 | GLWD v2 | GeoTIFF (raster) | Wetlands, pans, floodplains, saline lakes |
 | JRC Global Surface Water | GeoTIFF tiles | Seasonal and ephemeral surface water |
 | GBIF API | REST API | Species occurrence records (paginated, cached) |
-| Geofabrik / OpenStreetMap | GeoPackage (`.gpkg.zip`) | Major roads AND settlements (cities/towns/villages/hamlets) across 26 African countries — the human pressure layers, both extracted from one download pass |
+| Geofabrik / OpenStreetMap | GeoPackage (`.gpkg.zip`) | Major roads AND settlements (cities/towns/villages/hamlets) across Africa — the human pressure layers, both extracted from one download pass |
 
 GLWD v2 is the Global Lakes and Wetlands Database version 2 (Lehner et al.,
 2025), distributed under Creative Commons Attribution 4.0. It classifies

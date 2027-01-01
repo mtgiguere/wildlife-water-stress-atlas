@@ -30,11 +30,13 @@ from pathlib import Path
 
 import geopandas as gpd
 import pytest
+import requests
 
 from scripts.fetch_road_data import (
     _PLACES_LAYER,
     _ROADS_LAYER,
     MAJOR_HIGHWAY_TAGS,
+    TARGET_COUNTRIES,
     download_gpkg_zip,
     extract_roads_from_zip,
     extract_settlements_from_zip,
@@ -131,3 +133,14 @@ def test_fetch_country_osm_end_to_end_returns_major_roads():
     assert set(result.columns) >= {"geometry", "highway"}
     assert result.crs.to_string() == "EPSG:4326"
     assert set(result["highway"]).issubset(MAJOR_HIGHWAY_TAGS), f"Non-major classes leaked through: {set(result['highway']) - MAJOR_HIGHWAY_TAGS}"
+
+
+@pytest.mark.integration
+def test_every_african_country_geofabrik_offers_is_fetched():
+    """A country left off the list reads as having no roads: 20 with sightings were."""
+    index = requests.get("https://download.geofabrik.de/index-v1-nogeom.json", timeout=60).json()
+    offered = {f["properties"]["id"] for f in index["features"] if f["properties"].get("parent") == "africa"}
+    islands_off_our_map = {"canary-islands", "cape-verde", "mauritius", "saint-helena-ascension-and-tristan-da-cunha", "seychelles"}
+    combined = {"south-africa-and-lesotho"}  # each is also listed on its own
+
+    assert set(TARGET_COUNTRIES) == offered - islands_off_our_map - combined
