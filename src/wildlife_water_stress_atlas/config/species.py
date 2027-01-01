@@ -31,6 +31,7 @@ Top-level metadata:
     common_name      : str — UI label.
     daily_range_m    : int | float > 0 — typical daily movement range (grid sizing).
     water_dependency : "low" | "moderate" | "high" — qualitative dependence.
+    group            : str — label in the species list, e.g. "Megafauna".
     realm            : "terrestrial" | "freshwater" | "marine" — see Realm.
     icon_url         : https:// URL (Mapbox/UI icon).
     icon_static_path : "app/static/..." (Streamlit same-origin icon).
@@ -264,6 +265,7 @@ def _validate_species_config(config: dict[str, dict]) -> None:
     required_keys = {
         "scientific_name",
         "common_name",
+        "group",
         "stressors",
         "daily_range_m",
         "water_dependency",
@@ -306,6 +308,10 @@ def _validate_species_config(config: dict[str, dict]) -> None:
         # emoji must be a string — used in UI labels and chart headers.
         if not isinstance(cfg["emoji"], str):
             raise ValueError(f"{species}: emoji must be a string")
+
+        # group must be non-empty text: the map shows it beside the name.
+        if not isinstance(cfg["group"], str) or not cfg["group"].strip():
+            raise ValueError(f"{species}: group must be non-empty text")
 
         # realm — ecological classification (gates stressor applicability in
         # future; groups species in the UI).

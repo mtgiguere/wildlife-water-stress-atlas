@@ -123,6 +123,7 @@ def render_sidebar(gdf: gpd.GeoDataFrame) -> tuple[str, int]:  # pragma: no cove
         label="Select Species",
         options=species_options,
         format_func=lambda k: species_display[k],
+        key="selected_species",
     )
 
     st.sidebar.markdown("---")

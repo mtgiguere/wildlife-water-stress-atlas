@@ -99,7 +99,7 @@ def load_water_layer() -> gpd.GeoDataFrame:
 
 @st.cache_data
 def load_gbif_data(
-    species: str = "Loxodonta africana",
+    species: str,
     year: int | None = None,
     _cache_dir: Path = Path("data/processed"),
 ) -> gpd.GeoDataFrame:
@@ -235,7 +235,7 @@ def load_water_layer_simplified() -> gpd.GeoDataFrame:
 
 
 def load_gbif_data_safe(
-    species: str = "Loxodonta africana",
+    species: str,
     year: int | None = None,
     _cache_dir: Path = Path("data/processed"),
 ) -> gpd.GeoDataFrame:

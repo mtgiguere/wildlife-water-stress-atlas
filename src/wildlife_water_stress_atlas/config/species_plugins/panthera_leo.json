@@ -2,6 +2,7 @@
   "scientific_name": "Panthera leo",
   "common_name": "Lion",
   "realm": "terrestrial",
+  "group": "Carnivore",
   "daily_range_m": 30000,
   "water_dependency": "moderate",
   "icon_url": "https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f981.png",

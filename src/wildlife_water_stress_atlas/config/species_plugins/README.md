@@ -26,6 +26,7 @@ omitting it from the list.
 | `scientific_name` | string | Unique key for the species. |
 | `common_name` | string | Display name. |
 | `realm` | `"terrestrial"` \| `"freshwater"` \| `"marine"` | Ecological realm; groups species and (soon) gates which stressors apply. |
+| `group` | string | Label beside the animal in the species list, e.g. `Megafauna`, `Herbivore`, `Carnivore`, `Indicator`. Any text works. |
 | `emoji` | string | Shown in UI labels. |
 | `daily_range_m` | number > 0 | Typical daily movement range; grid sizing / future modeling. |
 | `water_dependency` | `"low"` \| `"moderate"` \| `"high"` | Qualitative descriptor (informational). |

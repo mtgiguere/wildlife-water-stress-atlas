@@ -120,6 +120,7 @@ def _valid_entry() -> dict:
     return {
         "scientific_name": "Fake species",
         "common_name": "Faker",
+        "group": "Megafauna",
         "daily_range_m": 50_000,
         "water_dependency": "high",
         "icon_url": "https://example.com/icon.png",
@@ -504,3 +505,16 @@ def test_salt_pans_count_for_flamingos_only():
 
 def test_every_species_can_use_lakes():
     assert all("lake" in get_stressor_params(s, "water")["accessible_types"] for s in SPECIES_CONFIG)
+
+
+@pytest.mark.parametrize("group", ["", None, 3])
+def test_invalid_group_raises_value_error(group):
+    with pytest.raises(ValueError, match="group"):
+        _validate_species_config({"Fake species": {**_valid_entry(), "group": group}})
+
+
+def test_missing_group_raises_value_error():
+    entry = _valid_entry()
+    del entry["group"]
+    with pytest.raises(ValueError, match="group"):
+        _validate_species_config({"Fake species": entry})

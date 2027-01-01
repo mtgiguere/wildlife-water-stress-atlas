@@ -125,7 +125,7 @@ def build_water_layer(gdf: gpd.GeoDataFrame) -> list[pdk.Layer]:
 
 def build_occurrences_layer(
     gdf: gpd.GeoDataFrame,
-    icon_path: str = "app/static/Creative-Tail-Animal-elephant.svg.png",
+    icon_path: str,
 ) -> pdk.Layer:
     """
     Build a PyDeck IconLayer for species occurrence points.
@@ -147,7 +147,6 @@ def build_occurrences_layer(
                     gracefully by returning a valid layer with no data.
         icon_path : Path to the icon served from Streamlit's static folder.
                     Format: "app/static/{filename}"
-                    Defaults to elephant icon for backwards compatibility.
 
     Returns:
         pdk.Layer configured as an IconLayer.

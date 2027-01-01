@@ -3,20 +3,6 @@
 // ─────────────────────────────────────────────────────────────────
 const MAPBOX_TOKEN = 'pk.eyJ1IjoibXRnaWd1ZXJlIiwiYSI6ImNtcDRnNzl3ejAwajAycG9rb2s1Y2N4NDcifQ.Q72clPC-L8yxVcvrs0LmHA';
 
-const TIER_LABELS = {
-  'Loxodonta africana':      'Megafauna',
-  'Equus quagga':            'Herbivore',
-  'Giraffa camelopardalis':  'Herbivore',
-  'Panthera leo':            'Carnivore',
-  'Acinonyx jubatus':        'Carnivore',
-  'Crocodylus niloticus':    'Indicator',
-  'Phoenicopterus roseus':   'Indicator',
-  'Hyperolius marmoratus':   'Indicator',
-  'Xenopus laevis':          'Indicator',
-  'Hippopotamus amphibius':  'Megafauna',
-  'Syncerus caffer':         'Herbivore',
-};
-
 // Stress level color palette
 // low = green, moderate = yellow, high = red
 const STRESS_COLORS = {
@@ -513,7 +499,7 @@ function buildSpeciesGrid(config) {
           <span class="species-common">${cfg.common_name}</span>
           <span class="species-scientific">${sci}</span>
         </span>
-        <span class="species-tier">${TIER_LABELS[sci] || ''}</span>
+        <span class="species-tier">${cfg.group || ''}</span>
       `;
       btn.addEventListener('click', () => loadSpecies(sci));
       grid.appendChild(btn);

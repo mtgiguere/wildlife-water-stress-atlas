@@ -118,24 +118,24 @@ def test_build_water_layer_is_not_pickable_by_default(mock_water_gdf):
 
 
 def test_build_occurrences_layer_returns_pydeck_layer(mock_occurrences_gdf):
-    result = build_occurrences_layer(mock_occurrences_gdf)
+    result = build_occurrences_layer(mock_occurrences_gdf, icon_path="app/static/icon.png")
 
     assert isinstance(result, pdk.Layer)
 
 
 def test_build_occurrences_layer_uses_icon_layer_type(mock_occurrences_gdf):
-    result = build_occurrences_layer(mock_occurrences_gdf)
+    result = build_occurrences_layer(mock_occurrences_gdf, icon_path="app/static/icon.png")
     assert result.type == "IconLayer"
 
 
 def test_build_occurrences_layer_is_pickable(mock_occurrences_gdf):
-    result = build_occurrences_layer(mock_occurrences_gdf)
+    result = build_occurrences_layer(mock_occurrences_gdf, icon_path="app/static/icon.png")
     assert result.pickable
 
 
 def test_build_occurrences_layer_handles_empty_geodataframe(empty_occurrences_gdf):
     # Empty GDF should not raise — returns a valid layer with no data
-    result = build_occurrences_layer(empty_occurrences_gdf)
+    result = build_occurrences_layer(empty_occurrences_gdf, icon_path="app/static/icon.png")
 
     assert isinstance(result, pdk.Layer)
 
@@ -147,7 +147,7 @@ def test_build_occurrences_layer_handles_empty_geodataframe(empty_occurrences_gd
 
 def test_build_deck_returns_pydeck_deck(mock_water_gdf, mock_occurrences_gdf):
     water_layer = build_water_layer(mock_water_gdf)
-    occurrences_layer = build_occurrences_layer(mock_occurrences_gdf)
+    occurrences_layer = build_occurrences_layer(mock_occurrences_gdf, icon_path="app/static/icon.png")
 
     result = build_deck(water_layer, occurrences_layer)
 
@@ -156,7 +156,7 @@ def test_build_deck_returns_pydeck_deck(mock_water_gdf, mock_occurrences_gdf):
 
 def test_build_deck_contains_both_layers(mock_water_gdf, mock_occurrences_gdf):
     water_layers = build_water_layer(mock_water_gdf)
-    occurrences_layer = build_occurrences_layer(mock_occurrences_gdf)
+    occurrences_layer = build_occurrences_layer(mock_occurrences_gdf, icon_path="app/static/icon.png")
     result = build_deck(water_layers, occurrences_layer)
     # water_layers is a list + occurrences = total layers > 1
     assert len(result.layers) >= 2
@@ -164,7 +164,7 @@ def test_build_deck_contains_both_layers(mock_water_gdf, mock_occurrences_gdf):
 
 def test_build_deck_is_centered_on_africa(mock_water_gdf, mock_occurrences_gdf):
     water_layers = build_water_layer(mock_water_gdf)
-    occurrences_layer = build_occurrences_layer(mock_occurrences_gdf)
+    occurrences_layer = build_occurrences_layer(mock_occurrences_gdf, icon_path="app/static/icon.png")
     result = build_deck(water_layers, occurrences_layer)
     assert result.initial_view_state.latitude == pytest.approx(0, abs=10)
     assert result.initial_view_state.longitude == pytest.approx(20, abs=10)
@@ -172,13 +172,13 @@ def test_build_deck_is_centered_on_africa(mock_water_gdf, mock_occurrences_gdf):
 
 def test_build_deck_has_reasonable_zoom_level(mock_water_gdf, mock_occurrences_gdf):
     water_layers = build_water_layer(mock_water_gdf)
-    occurrences_layer = build_occurrences_layer(mock_occurrences_gdf)
+    occurrences_layer = build_occurrences_layer(mock_occurrences_gdf, icon_path="app/static/icon.png")
     result = build_deck(water_layers, occurrences_layer)
     assert 2 <= result.initial_view_state.zoom <= 5
 
 
 def test_build_occurrences_layer_has_icon_url(mock_occurrences_gdf):
-    result = build_occurrences_layer(mock_occurrences_gdf)
+    result = build_occurrences_layer(mock_occurrences_gdf, icon_path="app/static/icon.png")
     assert result.type == "IconLayer"
     # icon_data must be embedded in each record for deck.gl IconLayer
     assert all("icon_data" in record for record in result.data)

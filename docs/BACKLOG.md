@@ -140,6 +140,20 @@ data for.**
       until `feat/all-african-countries`. `within_layer_extent` is a bounding box and
       cannot see these holes. Closes when the layers are re-fetched (about 22 GB). Settlements currently cover 6 countries
       (33,771 sightings without).
+- [x] **Animal values live only in the animal files** (branch
+      `fix/species-values-in-config`). Scoring already read every number from the
+      plugins. The map's group labels moved into a required `group` field, the
+      elephant defaults left the Streamlit code, and `tests/test_engine_is_species_agnostic.py`
+      fails if a species name, icon or data file is written into code. Also fixed:
+      Streamlit showed the previous species' totals and chart under the one just
+      selected, and `species_config.json` had fallen behind the plugins.
+- [ ] **Settings nothing uses:** `daily_range_m` and `icon_url` are required and
+      checked in every animal file, but no code reads them. Use or remove.
+- [ ] **Three old elephant-only scripts** (`load_data.py`, `plot_elephants.py`,
+      `check_count.py`) are outside the pipeline. `plot_elephants.py` ignores the water
+      type weights, so its scores differ from the map's. Remove or make general.
+- [ ] **`AFRICA_BBOX` is written out six times with two different values** (south edge
+      -35 or -40, north 38 or 40). Keep one.
 - [ ] **Streamlit browser tests are out of date.** They expect the old elephant-only
       app; it now opens on Cheetah. Update them, then decide whether CI runs them (they
       need the Git LFS data files).
@@ -432,6 +446,19 @@ guards — see docs/TDD_CONTRACT.md "Green ≠ Verified").**
 
 ## Phase D — Range + grid scoring
 
+**Settled 2026-12-31.** Per animal, in its file: dry-season water limit (elephant
+50 km), range distance around sightings (elephant 25 km), optional expert range map. An
+animal without a value gets an error or "no data", never another animal's number. Shared:
+10 km equal-area grid, which rivers hold water in the driest month, coverage by country.
+The map opens on the dry season, with sightings as an overlay.
+
+**Why the dry season comes first:** every river segment is labelled year-round, so a grid
+alone changes nothing. Median elephant-range distance to water is 1.0 km counting
+everything, 5.9 km with year-round types and rivers >= 1 m3/s, 23.4 km with no rivers
+(4,000 random 10 km squares within 50 km of a sighting). The 300 km limit hides the rest.
+
+- [ ] River seasonality (RiverATLAS lowest-month flow; confirm how it joins to HydroRIVERS)
+- [ ] Dry-season scoring, shown separately from the year-round average
 - [ ] Range per species: derive-from-points default + optional IUCN polygon override
 - [ ] Score a grid/surface over the range (not just occurrence points)
 - [ ] Surface the confidence/coverage layer on the map (no-data ≠ no-stress, visibly)

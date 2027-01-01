@@ -2,6 +2,7 @@
   "scientific_name": "Hyperolius marmoratus",
   "common_name": "Painted Reed Frog",
   "realm": "freshwater",
+  "group": "Indicator",
   "daily_range_m": 2000,
   "water_dependency": "high",
   "icon_url": "https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f438.png",

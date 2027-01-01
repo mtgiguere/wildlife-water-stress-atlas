@@ -169,7 +169,7 @@ def test_load_gbif_data_loads_from_cache_when_file_exists(mock_gbif_gdf, tmp_pat
     cache_file = tmp_path / "gbif_loxodonta_africana.gpkg"
     mock_gbif_gdf.to_file(cache_file, driver="GPKG")
 
-    result = load_gbif_data(_cache_dir=tmp_path)
+    result = load_gbif_data("Loxodonta africana", _cache_dir=tmp_path)
 
     assert isinstance(result, gpd.GeoDataFrame)
     assert len(result) == 5
@@ -179,7 +179,7 @@ def test_load_gbif_data_cache_has_correct_crs(mock_gbif_gdf, tmp_path):
     cache_file = tmp_path / "gbif_loxodonta_africana.gpkg"
     mock_gbif_gdf.to_file(cache_file, driver="GPKG")
 
-    result = load_gbif_data(_cache_dir=tmp_path)
+    result = load_gbif_data("Loxodonta africana", _cache_dir=tmp_path)
 
     assert result.crs.to_string() == "EPSG:4326"
 
@@ -193,7 +193,7 @@ def test_load_gbif_data_filters_by_year(mock_gbif_gdf, tmp_path):
     cache_file = tmp_path / "gbif_loxodonta_africana.gpkg"
     mock_gbif_gdf.to_file(cache_file, driver="GPKG")
 
-    result = load_gbif_data(year=2015, _cache_dir=tmp_path)
+    result = load_gbif_data("Loxodonta africana", year=2015, _cache_dir=tmp_path)
 
     assert len(result) == 2
     assert (result["year"] == 2015).all()
@@ -203,7 +203,7 @@ def test_load_gbif_data_returns_all_records_when_no_year(mock_gbif_gdf, tmp_path
     cache_file = tmp_path / "gbif_loxodonta_africana.gpkg"
     mock_gbif_gdf.to_file(cache_file, driver="GPKG")
 
-    result = load_gbif_data(_cache_dir=tmp_path)
+    result = load_gbif_data("Loxodonta africana", _cache_dir=tmp_path)
 
     assert len(result) == 5
 
@@ -212,7 +212,7 @@ def test_load_gbif_data_returns_empty_when_no_records_for_year(mock_gbif_gdf, tm
     cache_file = tmp_path / "gbif_loxodonta_africana.gpkg"
     mock_gbif_gdf.to_file(cache_file, driver="GPKG")
 
-    result = load_gbif_data(year=1900, _cache_dir=tmp_path)
+    result = load_gbif_data("Loxodonta africana", year=1900, _cache_dir=tmp_path)
 
     assert isinstance(result, gpd.GeoDataFrame)
     assert len(result) == 0
@@ -229,7 +229,7 @@ def test_load_gbif_data_calls_fetch_when_cache_missing(mock_gbif_gdf, tmp_path):
         "apps.streamlit.components.cache.fetch_all_occurrences",
         return_value=[{"decimalLatitude": i, "decimalLongitude": i, "year": 2015, "species": "Loxodonta africana"} for i in range(5)],
     ) as mock_fetch:
-        result = load_gbif_data(_cache_dir=tmp_path)
+        result = load_gbif_data("Loxodonta africana", _cache_dir=tmp_path)
 
     mock_fetch.assert_called_once()
     assert isinstance(result, gpd.GeoDataFrame)
@@ -241,7 +241,7 @@ def test_load_gbif_data_saves_to_cache_after_fetch(mock_gbif_gdf, tmp_path):
         "apps.streamlit.components.cache.fetch_all_occurrences",
         return_value=[{"decimalLatitude": i, "decimalLongitude": i, "year": 2015, "species": "Loxodonta africana"} for i in range(5)],
     ):
-        load_gbif_data(_cache_dir=tmp_path)
+        load_gbif_data("Loxodonta africana", _cache_dir=tmp_path)
 
     cache_file = tmp_path / "gbif_loxodonta_africana.gpkg"
     assert cache_file.exists()

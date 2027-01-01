@@ -18,6 +18,7 @@ FUNCTION COVERAGE:
 """
 
 import json
+from pathlib import Path
 from unittest.mock import patch
 
 import geopandas as gpd
@@ -216,7 +217,7 @@ def test_export_species_config_has_required_fields(tmp_path):
 
     # Frontend-facing metadata fields. Stressor params (e.g. the water threshold)
     # now live nested under each entry's `stressors` list, not as flat keys.
-    required_fields = ["common_name", "emoji", "stressors", "water_dependency", "icon_static_path"]
+    required_fields = ["common_name", "emoji", "group", "stressors", "water_dependency", "icon_static_path"]
 
     for scientific_name, cfg in data.items():
         for field in required_fields:
@@ -277,3 +278,13 @@ def test_export_mapbox_data_main_calls_export_all():
             data_dir=Path("data/processed"),
             output_dir=Path("apps/mapbox/data"),
         )
+
+
+def test_shipped_species_config_matches_the_plugins(tmp_path):
+    """The map reads a committed copy of the plugins; it must not fall behind them."""
+    from scripts.export_mapbox_data import export_species_config
+
+    export_species_config(tmp_path / "species_config.json")
+
+    shipped = json.loads(Path("apps/mapbox/data/species_config.json").read_text(encoding="utf-8"))
+    assert shipped == json.loads((tmp_path / "species_config.json").read_text(encoding="utf-8"))

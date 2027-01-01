@@ -183,20 +183,13 @@ water_gdf = load_water_layer_simplified()
 # ---------------------------------------------------------------------------
 # Sidebar — species selector + year slider
 #
-# Two-pass loading pattern:
-#   Pass 1: Render sidebar with elephant data to get selected_species.
-#           This is necessary because render_sidebar() needs a GeoDataFrame
-#           to compute year range — we use elephants as the default.
-#   Pass 2: If a different species was selected, reload sidebar with the
-#           correct species data so year range and stats are accurate.
-#
-# Both loads are instant after first run thanks to @st.cache_data.
+# The selector stores its choice in st.session_state.selected_species, which
+# Streamlit updates before rerunning this script. So the data loaded below is
+# always for the species the selector shows.
 # ---------------------------------------------------------------------------
 
-# Persist species selection across reruns using session state.
-# Without this, every rerun resets the species to the default.
 if "selected_species" not in st.session_state:
-    st.session_state.selected_species = "Loxodonta africana"
+    st.session_state.selected_species = next(iter(SPECIES_CONFIG))
 
 # Load data for currently selected species
 all_occurrences = load_gbif_data(species=st.session_state.selected_species)
@@ -204,9 +197,6 @@ all_occurrences = load_gbif_data(species=st.session_state.selected_species)
 # Render sidebar once — never twice. Duplicate renders cause
 # StreamlitDuplicateElementId errors on the selectbox widget.
 selected_species, selected_year = render_sidebar(all_occurrences)
-
-# Persist selection for next rerun
-st.session_state.selected_species = selected_species
 
 # ---------------------------------------------------------------------------
 # Filter occurrences by selected year — instant, done in memory
