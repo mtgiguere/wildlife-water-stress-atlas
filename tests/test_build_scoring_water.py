@@ -131,14 +131,14 @@ def test_a_base_that_already_has_lakes_does_not_double_them(base):
     assert (out["water_type"] == "lake").sum() == 1
 
 
-def test_river_ids_do_not_collide_with_base_rivers(base):
-    """Base already has Natural Earth rivers named river_0…; HydroRivers numbers from 0 too."""
-    base["source_id"] = ["river_0"]
-    rivers = base.copy()
+def test_base_rivers_are_replaced(base):
+    """The base's Natural Earth rivers all say year-round, so its Limpopo hid the seasonal one."""
+    with_river = gpd.GeoDataFrame(pd.concat([base, base.assign(water_type="river", source_id="river_0")], ignore_index=True))
+    rivers = base.assign(water_type="river", source_id="river_0", permanence="seasonal", months_water=11)
 
-    out = build_scoring_water(base, rivers, base.copy())
+    out = build_scoring_water(with_river, rivers, base.assign(water_type="lake"))
 
-    assert len(out) == 3
+    assert out.loc[out["water_type"] == "river", ["source_id", "permanence"]].to_numpy().tolist() == [["hydrorivers_river_0", "seasonal"]]
     assert out["source_id"].is_unique
 
 
@@ -248,3 +248,9 @@ def test_real_scoring_layer_contains_the_great_lakes(name, lon, lat, min_km2):
 def test_real_scoring_layer_knows_which_rivers_run_dry(name, lon, lat, permanence):
     near = gpd.read_file(SCORING_WATER_PATH, bbox=(lon - 0.08, lat - 0.08, lon + 0.08, lat + 0.08))
     assert near.loc[near["flow_m3s"].idxmax(), "permanence"] == permanence, name
+
+
+@pytest.mark.integration
+def test_every_river_in_the_real_scoring_layer_has_a_flow():
+    """One without came from another map, which labels every river year-round."""
+    assert gpd.read_file(SCORING_WATER_PATH, where="water_type = 'river' AND flow_m3s IS NULL", rows=1).empty

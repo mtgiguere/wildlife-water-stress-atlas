@@ -115,8 +115,7 @@ What the data can and can't tell you:
 - For other water types, months are estimated from the type.
 - A large wetland may be mapped as several touching pieces, each with its own area.
 - There is no depth, volume or measured salinity.
-- A source with no value for a setting passes it (a few large rivers outside the
-  HydroRIVERS network have no flow).
+- A source with no value for a setting passes it (a lake has no flow).
 
 ---
 

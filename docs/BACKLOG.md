@@ -122,7 +122,8 @@ data for.**
 - [x] **Seasonal rivers** (branch `feat/river-seasonality`). `HydroRivers` marks a
       river seasonal when GIRES (Messager et al. 2021) gives it a 50%+ chance of
       stopping for 30+ days a year, or when its average flow is zero. 63% of the
-      segments GIRES covers are. No species asks for year-round water yet, so no
+      segments GIRES covers are. The base layer's 688 Natural Earth rivers, all labelled
+      year-round (the Limpopo too), are no longer scored. No species asks for year-round water yet, so no
       score changes until dry-season scoring.
 - [ ] **Check HydroLAKES** for lake volume and depth.
 - [x] **Geofabrik downloads work again.** Each country moved into its own folder, so

@@ -56,7 +56,7 @@ def build_scoring_water(base: gpd.GeoDataFrame, rivers: gpd.GeoDataFrame, lakes:
 
     Args:
         base   : Normalized water features (WaterSource schema).
-        rivers : Normalized HydroRIVERS features (HydroRivers.load()).
+        rivers : Normalized HydroRIVERS features (HydroRivers.load()). Replaces any rivers in base.
         lakes  : Normalized GLWD lakes and reservoirs. Replaces any lakes in base.
 
     Raises:
@@ -67,11 +67,11 @@ def build_scoring_water(base: gpd.GeoDataFrame, rivers: gpd.GeoDataFrame, lakes:
         if layer.empty:
             raise ValueError(f"{name} water layer is empty")
 
-    # Both layers number their rivers from river_0.
     rivers = rivers.assign(source_id="hydrorivers_" + rivers["source_id"].astype(str), mechanism=rivers["mechanism"].astype(str))
     lakes = lakes.assign(source_id="glwd_" + lakes["source_id"].astype(str), mechanism=lakes["mechanism"].astype(str))
 
-    base = base[base["water_type"] != "lake"].copy()
+    # The base's own rivers (Natural Earth) all say year-round and would hide HydroRIVERS' seasonal ones.
+    base = base[~base["water_type"].isin(["lake", "river"])].copy()
     # Bases cached before the salt_pan type call both kinds "pan"; only salt pans are seasonal.
     base.loc[(base["water_type"] == "pan") & (base["permanence"] == "seasonal"), "water_type"] = "salt_pan"
 
