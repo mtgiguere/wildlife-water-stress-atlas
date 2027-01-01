@@ -22,7 +22,7 @@ from shapely.geometry import LineString, Point
 
 from scripts.export_road_threats import compute_road_threats
 from scripts.export_settlement_threats import compute_settlement_threats
-from scripts.export_stress import compute_species_stress
+from scripts.export_stress import compute_species_stress, export_species_stress
 from tests._scoring_oracle import water_stress_score
 from wildlife_water_stress_atlas.analytics.overlap import add_distance_to_water
 from wildlife_water_stress_atlas.config.species import SPECIES_CONFIG, get_stressor_params
@@ -668,3 +668,80 @@ def test_stress_view_skips_rivers_below_the_species_minimum():
     # Ruled-out water still shows the layer describes this place: max scarcity, not "no data".
     far = water.assign(flow_m3s=[0.01, 0.01, 50.0])
     assert compute_species_stress(occ, water=far, roads=roads, settlements=settlements, species=species)["stress_water"].iloc[0] == 1.0
+
+
+# ---------------------------------------------------------------------------
+# Dry season: year-round water only, against the animal's own dry-season limit
+# ---------------------------------------------------------------------------
+
+_ELEPHANT = "Loxodonta africana"
+
+
+@pytest.fixture
+def dry_limit(monkeypatch):
+    """Elephant water params with a known dry-season limit."""
+    params = get_stressor_params(_ELEPHANT, "water")
+    monkeypatch.setitem(params, "dry_season_threshold_m", 50_000)
+    return params
+
+
+@pytest.fixture
+def seasonal_river_then_permanent_river():
+    """A river ~1 km away that dries up, and a year-round one ~22 km away."""
+    return gpd.GeoDataFrame(
+        {"water_type": ["river"] * 3, "months_water": [11, 12, 12]},
+        geometry=[Point(0.01, 0), Point(0.2, 0), Point(-3, -3)],
+        crs="EPSG:4326",
+    )
+
+
+def _elephant(water, wide_roads, wide_settlements):
+    occ = gpd.GeoDataFrame({"species": [_ELEPHANT], "year": [2020]}, geometry=[Point(0, 0)], crs="EPSG:4326")
+    return compute_species_stress(occ, water=water, roads=wide_roads, settlements=wide_settlements, species=_ELEPHANT).iloc[0]
+
+
+def test_dry_season_ignores_the_river_that_dries_up(dry_limit, seasonal_river_then_permanent_river, wide_roads, wide_settlements):
+    out = _elephant(seasonal_river_then_permanent_river, wide_roads, wide_settlements)
+
+    assert out["distance_to_water"] == pytest.approx(1_113, rel=0.01)
+    assert out["stress_water"] == pytest.approx(1_113 / 300_000, rel=0.01)
+    assert out["stress_water_dry"] == pytest.approx(22_264 / 50_000, rel=0.01)
+
+
+def test_changing_the_dry_season_limit_changes_only_the_dry_score(monkeypatch, dry_limit, seasonal_river_then_permanent_river, wide_roads, wide_settlements):
+    before = _elephant(seasonal_river_then_permanent_river, wide_roads, wide_settlements)
+    monkeypatch.setitem(dry_limit, "dry_season_threshold_m", 100_000)
+    after = _elephant(seasonal_river_then_permanent_river, wide_roads, wide_settlements)
+
+    assert after["stress_water_dry"] == pytest.approx(before["stress_water_dry"] / 2)
+    assert after["stress_aggregate"] == before["stress_aggregate"]
+
+
+def test_an_animal_without_a_dry_season_limit_has_no_dry_score(monkeypatch, dry_limit, seasonal_river_then_permanent_river, wide_roads, wide_settlements):
+    """Never another animal's number, and never its own year-round limit."""
+    monkeypatch.delitem(dry_limit, "dry_season_threshold_m")
+    out = _elephant(seasonal_river_then_permanent_river, wide_roads, wide_settlements)
+
+    assert pd.isna(out["stress_water_dry"])
+    assert out["stress_water"] > 0
+
+
+def test_dry_season_outside_the_water_layer_is_no_data(dry_limit, seasonal_river_then_permanent_river, wide_roads, wide_settlements):
+    elsewhere = seasonal_river_then_permanent_river.translate(xoff=20)
+    water = seasonal_river_then_permanent_river.set_geometry(elsewhere)
+    assert pd.isna(_elephant(water, wide_roads, wide_settlements)["stress_water_dry"])
+
+
+def test_no_year_round_water_in_reach_is_maximum_dry_stress(dry_limit, seasonal_river_then_permanent_river, wide_roads, wide_settlements):
+    """The layer covers the place and every river near it dries up: that is measured, not missing."""
+    water = seasonal_river_then_permanent_river.assign(months_water=[11, 11, 12])
+    assert _elephant(water, wide_roads, wide_settlements)["stress_water_dry"] == 1.0
+
+
+def test_dry_season_score_is_written_to_the_export(tmp_path, dry_limit, seasonal_river_then_permanent_river, wide_roads, wide_settlements):
+    source, out = tmp_path / "occ.gpkg", tmp_path / "out.geojson"
+    gpd.GeoDataFrame({"species": [_ELEPHANT], "year": [2020]}, geometry=[Point(0, 0)], crs="EPSG:4326").to_file(source)
+
+    export_species_stress(source, out, _ELEPHANT, water=seasonal_river_then_permanent_river, roads=wide_roads, settlements=wide_settlements)
+
+    assert gpd.read_file(out)["stress_water_dry"].item() == pytest.approx(22_264 / 50_000, rel=0.01)

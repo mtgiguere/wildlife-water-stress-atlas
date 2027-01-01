@@ -464,7 +464,16 @@ everything, 5.9 km with year-round types and rivers >= 1 m3/s, 23.4 km with no r
 - [x] River seasonality. GIRES `predprob30`, joined on `HYRIV_ID`, instead of
       RiverATLAS lowest-month flow: on 26 well-known rivers (chosen by us) it was right
       for 25, lowest-month flow for 18. Known miss: the Sabie, called seasonal.
-- [ ] Dry-season scoring, shown separately from the year-round average
+- [x] Dry-season scoring (branch `feat/dry-season-scoring`): `dry_season_threshold_m` in
+      the animal's file gives `stress_water_dry` in the STRESS export, outside the total.
+      Elephant only. On 1,500 random sightings its mean goes from 0.004 (year-round) to
+      0.318, median distance from 1.0 to 9.4 km.
+- [ ] Dry-season limits for the other ten species (an ecologist's call; no score until then)
+- [ ] Show the dry-season score on the map (needs the exports regenerated)
+- [ ] Boreholes and park waterholes. Without them Etosha (0.93) and Hwange (0.75) read
+      as too dry. OpenStreetMap is the candidate source.
+- [ ] Review `type_weights` for the dry season: they partly discount unreliable sources,
+      which dry-season scoring has already removed
 - [ ] Range per species: derive-from-points default + optional IUCN polygon override
 - [ ] Score a grid/surface over the range (not just occurrence points)
 - [ ] Surface the confidence/coverage layer on the map (no-data ≠ no-stress, visibly)

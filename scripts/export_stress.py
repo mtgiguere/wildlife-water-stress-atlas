@@ -31,7 +31,7 @@ from wildlife_water_stress_atlas.analytics.scoring import classify_stress_level
 from wildlife_water_stress_atlas.analytics.stress_engine import score_species_stress, score_stressor
 from wildlife_water_stress_atlas.analytics.stressors import FeatureProximity, Score, aggregate_stress
 from wildlife_water_stress_atlas.analytics.water_access import filter_accessible_water, get_water_type_weights
-from wildlife_water_stress_atlas.config.species import SPECIES_CONFIG
+from wildlife_water_stress_atlas.config.species import SPECIES_CONFIG, get_dry_season_water_params
 from wildlife_water_stress_atlas.ingest.gbif import OCCURRENCE_COLS
 from wildlife_water_stress_atlas.ingest.threats import load_all_threats
 from wildlife_water_stress_atlas.ingest.water import SCORING_WATER_PATH
@@ -42,7 +42,7 @@ AFRICA_BBOX = (-20.0, -35.0, 55.0, 38.0)
 # Columns written to the per-species stress GeoJSON. The generic frontend reads
 # stress_aggregate for the headline layer and the per-stressor columns for the
 # breakdown/toggle.
-_OUTPUT_COLS = [*OCCURRENCE_COLS, "stress_water", "stress_roads", "stress_settlements", "stress_aggregate"]
+_OUTPUT_COLS = [*OCCURRENCE_COLS, "stress_water", "stress_roads", "stress_settlements", "stress_aggregate", "stress_water_dry"]
 
 
 def rescore_water_with_added_source(
@@ -174,7 +174,9 @@ def compute_species_stress(
 
     Returns:
         The occurrences GeoDataFrame with the overlap distance/class columns plus
-        stress_water, stress_roads, stress_settlements, stress_aggregate.
+        stress_water, stress_roads, stress_settlements, stress_aggregate, and
+        stress_water_dry: water stress in the driest month, not part of the
+        aggregate, null for a species with no dry-season limit.
     """
     # Layers without a water_type column cannot be filtered or weighted by type.
     if "water_type" in water.columns:
@@ -213,7 +215,19 @@ def compute_species_stress(
     occ["stress_roads"] = road_s
     occ["stress_settlements"] = settle_s
     occ["stress_aggregate"] = agg_s
+    occ["stress_water_dry"] = _dry_season_water_stress(occurrences, water, species, covered["water"])
     return occ
+
+
+def _dry_season_water_stress(occurrences: gpd.GeoDataFrame, water: gpd.GeoDataFrame, species: str, covered: np.ndarray) -> np.ndarray:
+    """Water stress in the driest month per occurrence; null where it cannot be measured."""
+    params = get_dry_season_water_params(species)
+    if params is None:
+        return np.full(len(occurrences), np.nan)
+    nearest = add_distance_to_water(occurrences, filter_accessible_water(water, species, params), type_weights=params["type_weights"])
+    known = covered & nearest["distance_to_water"].notna().to_numpy()
+    measured = zip(nearest["distance_to_water"], nearest["water_type"], known, strict=True)
+    return np.array([score_stressor(species, "water", FeatureProximity(d, t) if k else None, params) for d, t, k in measured], dtype=float)
 
 
 def export_species_stress(

@@ -518,3 +518,15 @@ def test_missing_group_raises_value_error():
     del entry["group"]
     with pytest.raises(ValueError, match="group"):
         _validate_species_config({"Fake species": entry})
+
+
+@pytest.mark.parametrize("bad", [0, -1, "50000", True, float("nan"), float("inf"), None])
+def test_an_invalid_dry_season_limit_is_rejected(bad):
+    entry = _valid_entry()
+    _stressor(entry, "water")["params"]["dry_season_threshold_m"] = bad
+    with pytest.raises(ValueError, match="dry_season_threshold_m must be"):
+        _validate_species_config({"Fake species": entry})
+
+
+def test_the_elephant_has_its_agreed_dry_season_limit():
+    assert get_stressor_params("Loxodonta africana", "water")["dry_season_threshold_m"] == 50_000
