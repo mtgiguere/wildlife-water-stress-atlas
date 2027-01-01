@@ -5,6 +5,14 @@ on:
     branches: ["main"]
   pull_request:
     branches: ["main"]
+  # Weekly, so new vulnerabilities and changes at our data providers surface even
+  # when nobody is pushing.
+  schedule:
+    - cron: "43 13 * * 1" # Mondays 13:43 UTC
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
 
 jobs:
   test-lint-audit:
@@ -19,12 +27,11 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
 
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e .
-          pip install pytest-cov ruff pip-audit
+      - name: Install locked dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements-dev.txt && pip install --no-deps -e .
 
       - name: Lint
         run: |
@@ -32,12 +39,107 @@ jobs:
           ruff format --check .
 
       - name: Run tests with coverage
-        run: |
-          pytest
+        run: pytest
 
       - name: Vulnerability audit
+        if: always()
         run: |
           # Every ignore must also be in .github/audit-ignores.json (enforced by
           # tests/test_check_audit_ignores.py). The audit-ignores workflow opens an
           # issue when a fixed version ships.
           pip-audit --ignore-vuln CVE-2026-137940
+
+  postgis:
+    name: postgis
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust # throwaway database
+          POSTGRES_DB: atlas_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d atlas_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      WILDLIFE_ATLAS_TEST_DB_URL: postgresql+psycopg2://postgres@127.0.0.1:5432/atlas_test
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install locked dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements-dev.txt && pip install --no-deps -e .
+
+      - name: Load, score and export against a real PostGIS
+        run: pytest -m postgis --no-cov
+
+  browser:
+    name: browser (${{ matrix.suite }} ${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [mapbox, visual]
+        shard: [1, 2, 3]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python # serves the static app
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install Playwright
+        run: npm ci && npx playwright install --with-deps chromium
+
+      - name: Run browser tests
+        run: npx playwright test --config=playwright.${{ matrix.suite }}.config.ts --shard=${{ matrix.shard }}/3
+
+      - name: Keep traces and screenshots from a failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-${{ matrix.suite }}-${{ matrix.shard }}
+          path: test-results/
+          retention-days: 7
+
+  providers:
+    name: data providers
+    # Not on pull requests: an outage at GBIF or Geofabrik should not block a merge.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install locked dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements-dev.txt && pip install --no-deps -e .
+
+      - name: Check the real GBIF and Geofabrik
+        run: pytest -m integration --no-cov tests/test_gbif.py tests/test_fetch_road_data_integration.py

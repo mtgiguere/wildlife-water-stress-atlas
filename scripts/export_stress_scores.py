@@ -10,7 +10,7 @@ vs potentially hours with the old approach.
 
 USAGE:
 ------
-    python scripts/export_stress_scores.py
+    python scripts/export_stress_scores.py          # needs WILDLIFE_ATLAS_DB_URL
 
 OUTPUT:
 -------
@@ -30,7 +30,6 @@ When GBIF data updates, re-run this script.
 TODO Phase 2: Wrap in GitHub Actions cron job for automated updates.
 """
 
-import os
 from pathlib import Path
 
 import geopandas as gpd
@@ -43,12 +42,8 @@ from wildlife_water_stress_atlas.analytics.stressors import FeatureProximity
 from wildlife_water_stress_atlas.analytics.water_access import get_water_type_weights, usable_water_sql
 from wildlife_water_stress_atlas.config.species import SPECIES_CONFIG
 from wildlife_water_stress_atlas.ingest.gbif import OCCURRENCE_COLS
+from wildlife_water_stress_atlas.utils.database import database_url
 from wildlife_water_stress_atlas.utils.generic_threader import GenericThreader
-
-DB_URL = os.environ.get(
-    "WILDLIFE_ATLAS_DB_URL",
-    "postgresql+psycopg2://postgres:atlas123@127.0.0.1:5433/wildlife_atlas",
-)
 
 
 def knn_query(scientific_name: str) -> str:
@@ -194,7 +189,7 @@ def export_all_stress_scores(engine, output_dir: Path) -> None:
 
 
 def main():
-    engine = create_engine(DB_URL)
+    engine = create_engine(database_url())
     export_all_stress_scores(
         engine=engine,
         output_dir=Path("apps/mapbox/data"),

@@ -96,36 +96,12 @@ def mock_response(content: bytes, status_code: int = 200) -> MagicMock:
 # ---------------------------------------------------------------------------
 
 
-def test_get_geofabrik_url_contains_slug():
+def test_get_geofabrik_url_uses_the_country_folder():
+    """Geofabrik moved each country into its own folder, and the old path 404s. The
+    integration test checks this against the real site."""
     from scripts.fetch_road_data import get_geofabrik_url
 
-    url = get_geofabrik_url("kenya")
-
-    assert "kenya" in url
-
-
-def test_get_geofabrik_url_points_to_geofabrik():
-    from scripts.fetch_road_data import get_geofabrik_url
-
-    url = get_geofabrik_url("kenya")
-
-    assert "download.geofabrik.de" in url
-
-
-def test_get_geofabrik_url_ends_with_free_gpkg_zip():
-    from scripts.fetch_road_data import get_geofabrik_url
-
-    url = get_geofabrik_url("kenya")
-
-    assert url.endswith("-free.gpkg.zip")
-
-
-def test_get_geofabrik_url_contains_africa():
-    from scripts.fetch_road_data import get_geofabrik_url
-
-    url = get_geofabrik_url("kenya")
-
-    assert "africa" in url
+    assert get_geofabrik_url("kenya") == "https://download.geofabrik.de/africa/kenya/kenya-latest-free.gpkg.zip"
 
 
 # ---------------------------------------------------------------------------

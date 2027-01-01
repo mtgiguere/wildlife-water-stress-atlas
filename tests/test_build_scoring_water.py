@@ -159,9 +159,9 @@ def test_both_scoring_paths_read_the_scoring_layer():
     assert export_stress.DEFAULT_WATER_PATH == SCORING_WATER_PATH
 
     engine = MagicMock()
-    with patch.object(load_postgis, "ENGINE", engine), patch("scripts.load_postgis.gpd.read_file") as read:
+    with patch("scripts.load_postgis.gpd.read_file") as read:
         read.return_value.__getitem__.return_value.unique.return_value = ["river", "pan"]
-        load_postgis.load_water()
+        load_postgis.load_water(engine)
 
     assert Path(read.call_args.args[0]) == SCORING_WATER_PATH
     # One transaction: a failed load must not leave water_sources missing or partial.

@@ -202,8 +202,9 @@ highlight understudied populations.
 ## Running Locally
 
 ```bash
-# Install dependencies
-pip install -e .
+# Install the locked dependencies (Python 3.12), then the Ruff commit hook
+pip install -r requirements-dev.txt && pip install --no-deps -e .
+pre-commit install
 
 # Pre-fetch GBIF occurrence data for all species (run once)
 python scripts/prefetch_gbif.py
@@ -220,7 +221,10 @@ python scripts/export_road_threats.py
 python scripts/export_settlement_threats.py
 
 # Build the water layer stress is scored against (existing water + HydroRIVERS),
-# load it into PostGIS, then export water stress for the POINTS view
+# load it into PostGIS, then export water stress for the POINTS view.
+# The database scripts need WILDLIFE_ATLAS_DB_URL, e.g.
+#   postgresql+psycopg2://USER:PASSWORD@127.0.0.1:5433/wildlife_atlas
+# load_postgis.py REPLACES the water and occurrence tables.
 python scripts/build_scoring_water.py
 python scripts/load_postgis.py
 python scripts/export_stress_scores.py
@@ -258,8 +262,11 @@ Strict TDD — tests written before implementation, always.
 # Run unit tests
 pytest
 
-# Run integration tests (requires real data files)
+# Run integration tests (requires real data files and a loaded database)
 pytest -m integration
+
+# Run the database tests against a throwaway PostGIS (see tests/test_postgis.py)
+pytest -m postgis --no-cov
 
 # Lint and format
 ruff check . --fix
@@ -269,18 +276,21 @@ ruff format .
 # Run in standalone PowerShell with Node.js v22
 npx playwright test
 
+# Mapbox app tests (start their own server)
+npx playwright test --config=playwright.mapbox.config.ts
+
 # WebGL visual smoke test (renders the Mapbox app via software WebGL /
 # SwiftShader and asserts the road network actually paints — guards the
 # invisible-render class of bug). Auto-starts the static server.
 npx playwright test --config=playwright.visual.config.ts
 ```
 
-**Test coverage: 563 unit tests + 37 Mapbox E2E + 16 Streamlit E2E + roads/settlements
-download integration + WebGL visual smoke tests (roads + settlements), 100% unit coverage**
+CI runs the unit, database and Mapbox browser tests on every pull request, and checks
+the live GBIF and Geofabrik services weekly. The Streamlit E2E tests run locally only.
 
 > Note: two bug classes escape the unit/DOM suites — external-format assumptions
-> (e.g. a data source's layer name) and WebGL visual rendering. Both are now
-> guarded by reality-dependent tests that run on demand (not in CI):
+> (e.g. a data source's layer name) and WebGL visual rendering. Both are
+> guarded by tests against the real thing:
 > `tests/test_fetch_road_data_integration.py` pulls one small real Geofabrik
 > country, and `tests/e2e/test_mapbox_visual.spec.ts` renders the map via
 > software WebGL and asserts on pixels. See `docs/TDD_CONTRACT.md` (road-threat addendum).

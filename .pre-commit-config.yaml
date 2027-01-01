@@ -1,0 +1,15 @@
+# Runs Ruff before each commit, with the version locked in requirements-dev.txt.
+# Set up once per clone:  pre-commit install   (keeps any existing pre-commit hook)
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: sh scripts/ruff_hook.sh check --fix
+        language: system
+        types_or: [python, pyi]
+      - id: ruff-format
+        name: ruff format
+        entry: sh scripts/ruff_hook.sh format
+        language: system
+        types_or: [python, pyi]

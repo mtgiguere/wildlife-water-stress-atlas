@@ -279,11 +279,12 @@ def test_real_postgis_picks_the_same_source_as_the_stress_view(species):
     """POINTS (SQL) and STRESS (GeoPandas) pick a source independently: hold them together."""
     from sqlalchemy import create_engine
 
-    from scripts.export_stress_scores import DB_URL, knn_query
+    from scripts.export_stress_scores import knn_query
     from wildlife_water_stress_atlas.analytics.overlap import add_distance_to_water
     from wildlife_water_stress_atlas.analytics.water_access import filter_accessible_water
+    from wildlife_water_stress_atlas.utils.database import database_url
 
-    engine = create_engine(DB_URL)
+    engine = create_engine(database_url())
     rows = gpd.read_postgis(knn_query(species) + " LIMIT 200", engine, geom_col="geometry")
     weights = get_stressor_params(species, "water")["type_weights"]
     rows = rows[rows["covered"] & rows.geometry.x.between(25, 40) & rows.geometry.y.between(-10, 5)].reset_index(drop=True)
@@ -298,10 +299,11 @@ def test_real_postgis_coverage_matches_within_layer_extent():
     """The SQL extent test must agree with the Python one the other exports use."""
     from sqlalchemy import create_engine
 
-    from scripts.export_stress_scores import DB_URL, knn_query
+    from scripts.export_stress_scores import knn_query
     from wildlife_water_stress_atlas.analytics.overlap import within_layer_extent
+    from wildlife_water_stress_atlas.utils.database import database_url
 
-    engine = create_engine(DB_URL)
+    engine = create_engine(database_url())
     rows = gpd.read_postgis(knn_query("Xenopus laevis"), engine, geom_col="geometry")
     # Only the layer's bounds matter here, so don't download 2.4M geometries.
     water = gpd.read_postgis("SELECT ST_SetSRID(ST_Extent(geometry)::geometry, 4326) AS geometry FROM water_sources", engine, geom_col="geometry")
@@ -479,8 +481,9 @@ def test_export_all_stress_scores_handles_errors(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_main_calls_export_all_stress_scores():
+def test_main_calls_export_all_stress_scores(monkeypatch):
     """main() calls export_all_stress_scores with the correct default output path."""
+    monkeypatch.setenv("WILDLIFE_ATLAS_DB_URL", "postgresql+psycopg2://unused")
     with patch("scripts.export_stress_scores.export_all_stress_scores") as mock_export, patch("scripts.export_stress_scores.create_engine"):
         from scripts.export_stress_scores import main
 

@@ -16,6 +16,7 @@ jobs:
     uses: mtgiguere/qa_pipeline/.github/workflows/python-qa.yml@main
     with:
       package-manager: pip
+      install-command: 'python -m pip install --upgrade pip && pip install -r requirements-dev.txt && pip install --no-deps -e .'
       enforce-coverage: false
       run-format-check: true
       # Keep in sync with .github/audit-ignores.json (enforced by a test).

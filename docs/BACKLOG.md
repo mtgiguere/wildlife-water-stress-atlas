@@ -122,8 +122,18 @@ data for.**
 - [ ] **Seasonal rivers.** Flow is a yearly average and every river is assumed to
       hold water 12 months, so `min_months_water` cannot catch a seasonal one.
 - [ ] **Check HydroLAKES** for lake volume and depth.
-- [ ] **Road integration tests fail:** Geofabrik's `sao-tome-and-principe` download
-      returns 404 (seen 2026-12-31).
+- [x] **Geofabrik downloads work again.** Each country moved into its own folder, so
+      every road and settlement download returned 404.
+- [x] **CI covers the boundaries:** real PostGIS, Mapbox browser and visual tests,
+      locked versions, a weekly run with live provider checks, a Ruff commit hook,
+      and the eight rules in `CLAUDE.md`.
+- [ ] **A failed country download must stop the fetch.** `fetch_all_osm_data` prints a
+      warning and writes the layer without it, and the gap then scores as "no threat".
+- [ ] **Streamlit browser tests are out of date.** They expect the old elephant-only
+      app; it now opens on Cheetah. Update them, then decide whether CI runs them (they
+      need the Git LFS data files).
+- [ ] **One scoring path.** POINTS (SQL) and STRESS (GeoPandas) still implement the
+      water rule twice; `tests/test_postgis.py` compares them until they merge.
 
 ### 🟡 Open expert decision (do not guess — see ResourceStressor docstring)
 

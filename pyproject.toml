@@ -10,8 +10,6 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "requests",
-    "pytest",
-    "hypothesis",
     "geopandas",
     "rasterio",
     "streamlit",
@@ -19,6 +17,16 @@ dependencies = [
     "sqlalchemy",
     "geoalchemy2",
     "psycopg2-binary",
+]
+
+[project.optional-dependencies]
+dev = [
+    "hypothesis",
+    "pip-audit",
+    "pre-commit",
+    "pytest",
+    "pytest-cov",
+    "ruff",
 ]
 
 [tool.setuptools]
@@ -29,10 +37,11 @@ where = ["src"]
 include = ["wildlife_water_stress_atlas*"]
 
 [tool.pytest.ini_options]
-addopts = "--cov=wildlife_water_stress_atlas --cov=apps --cov=scripts --cov-report=term-missing --cov-fail-under=80 -m 'not integration'"
+addopts = "--cov=wildlife_water_stress_atlas --cov=apps --cov=scripts --cov-report=term-missing --cov-fail-under=80 -m 'not integration and not postgis'"
 testpaths = ["tests"]
 markers = [
-    "integration: marks tests that require real data files on disk (skipped in CI)",
+    "integration: needs local data files, a loaded database or the network",
+    "postgis: needs an empty PostGIS database at WILDLIFE_ATLAS_TEST_DB_URL (runs in CI)",
 ]
 
 [tool.ruff]

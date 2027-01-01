@@ -96,3 +96,6 @@ apps/mapbox/data/settlements_points.geojson
 # committed per-stressor exports: CONTINENTAL water + roads, but REGIONAL
 # settlements (eastern/southern Africa, per the subset above). Regenerate after
 # the full continental settlement fetch so the settlement dimension is complete.
+
+# Local settings, e.g. WILDLIFE_ATLAS_DB_URL
+.env
