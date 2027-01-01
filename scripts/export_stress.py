@@ -30,7 +30,8 @@ from wildlife_water_stress_atlas.analytics.overlap import (
 from wildlife_water_stress_atlas.analytics.scoring import classify_stress_level
 from wildlife_water_stress_atlas.analytics.stress_engine import score_species_stress, score_stressor
 from wildlife_water_stress_atlas.analytics.stressors import FeatureProximity, Score, aggregate_stress
-from wildlife_water_stress_atlas.config.species import SPECIES_CONFIG, get_stressor_params
+from wildlife_water_stress_atlas.analytics.water_access import filter_accessible_water, get_water_type_weights
+from wildlife_water_stress_atlas.config.species import SPECIES_CONFIG
 from wildlife_water_stress_atlas.ingest.gbif import OCCURRENCE_COLS
 from wildlife_water_stress_atlas.ingest.threats import load_all_threats
 from wildlife_water_stress_atlas.ingest.water import SCORING_WATER_PATH
@@ -176,8 +177,10 @@ def compute_species_stress(
         stress_water, stress_roads, stress_settlements, stress_aggregate.
     """
     # Layers without a water_type column cannot be filtered or weighted by type.
-    water_weights = get_stressor_params(species, "water")["type_weights"] if "water_type" in water.columns else None
-    occ = add_distance_to_water(occurrences, water, type_weights=water_weights)
+    if "water_type" in water.columns:
+        occ = add_distance_to_water(occurrences, filter_accessible_water(water, species), type_weights=get_water_type_weights(species))
+    else:
+        occ = add_distance_to_water(occurrences, water)
     occ = add_distance_to_road(occ, roads)
     occ = add_distance_to_settlement(occ, settlements)
 

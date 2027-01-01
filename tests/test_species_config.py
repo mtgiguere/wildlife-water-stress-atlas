@@ -449,3 +449,58 @@ def test_negative_daily_range_raises_value_error():
 def test_get_stressor_params_unknown_stressor_raises_key_error():
     with pytest.raises(KeyError):
         get_stressor_params("Loxodonta africana", "not_a_stressor")
+
+
+# ---------------------------------------------------------------------------
+# Water minimums, and provenance (source / validated)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("minimum", [{"min_flow_m3s": 0.1}, {"min_area_km2": 2}, {"min_months_water": 12}])
+def test_water_minimums_are_optional_and_accepted(minimum):
+    entry = _valid_entry()
+    _stressor(entry, "water")["params"].update(minimum)
+    _validate_species_config({"Fake species": entry})
+
+
+@pytest.mark.parametrize(
+    "minimum",
+    [{"min_flow_m3s": 0}, {"min_flow_m3s": "0.1"}, {"min_area_km2": -1}, {"min_area_km2": True}, {"min_area_km2": float("nan")}, {"min_months_water": 13}],
+)
+def test_invalid_water_minimum_raises_value_error(minimum):
+    entry = _valid_entry()
+    _stressor(entry, "water")["params"].update(minimum)
+    with pytest.raises(ValueError, match=next(iter(minimum))):
+        _validate_species_config({"Fake species": entry})
+
+
+def test_misspelled_water_setting_raises_instead_of_being_ignored():
+    entry = _valid_entry()
+    _stressor(entry, "water")["params"]["min_flow"] = 0.1
+    with pytest.raises(ValueError, match="min_flow"):
+        _validate_species_config({"Fake species": entry})
+
+
+@pytest.mark.parametrize("stressor_id", ["water", "roads", "settlements"])
+@pytest.mark.parametrize("provenance", [{"source": ""}, {"source": 2021}, {"validated": "yes"}, {"validated": True}])
+def test_invalid_provenance_raises_value_error(stressor_id, provenance):
+    """validated: true needs a source, or nobody can check the claim."""
+    entry = _valid_entry()
+    _stressor(entry, stressor_id).update(provenance)
+    with pytest.raises(ValueError, match="source|validated"):
+        _validate_species_config({"Fake species": entry})
+
+
+def test_cited_and_validated_stressor_passes_validation():
+    entry = _valid_entry()
+    _stressor(entry, "water").update(source="Smith et al. 2021", validated=True)
+    _validate_species_config({"Fake species": entry})
+
+
+def test_salt_pans_count_for_flamingos_only():
+    users = {s for s in SPECIES_CONFIG if "salt_pan" in get_stressor_params(s, "water")["accessible_types"]}
+    assert users == {"Phoenicopterus roseus"}
+
+
+def test_every_species_can_use_lakes():
+    assert all("lake" in get_stressor_params(s, "water")["accessible_types"] for s in SPECIES_CONFIG)

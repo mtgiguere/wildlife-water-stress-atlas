@@ -56,7 +56,16 @@ def species_stressors(species: str) -> list[StressorConfig]:
         KeyError: If species is not in SPECIES_CONFIG.
     """
     cfg = SPECIES_CONFIG[species]
-    return [StressorConfig(stressor_id=s["stressor_id"], sensitivity=s["sensitivity"], params=s["params"]) for s in cfg["stressors"]]
+    return [
+        StressorConfig(
+            stressor_id=s["stressor_id"],
+            sensitivity=s["sensitivity"],
+            params=s["params"],
+            source=s.get("source"),
+            validated=s.get("validated", False),
+        )
+        for s in cfg["stressors"]
+    ]
 
 
 def score_stressor(species: str, stressor_id: str, measurement) -> float:

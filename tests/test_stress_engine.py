@@ -113,3 +113,14 @@ def test_aggregate_is_noisy_or_of_covered_breakdown():
 def test_all_measurements_absent_gives_uncovered_aggregate():
     result = score_species_stress("Panthera leo", {})
     assert result.aggregate == Score(None, False)
+
+
+def test_species_stressors_carries_provenance(monkeypatch):
+    water = next(s for s in SPECIES_CONFIG["Loxodonta africana"]["stressors"] if s["stressor_id"] == "water")
+    monkeypatch.setitem(water, "source", "Smith et al. 2021")
+    monkeypatch.setitem(water, "validated", True)
+
+    configs = {c.stressor_id: c for c in species_stressors("Loxodonta africana")}
+
+    assert (configs["water"].source, configs["water"].validated) == ("Smith et al. 2021", True)
+    assert (configs["roads"].source, configs["roads"].validated) == (None, False)

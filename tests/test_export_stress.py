@@ -641,13 +641,29 @@ def test_stress_view_scores_the_best_usable_water_source():
     """A hippo cannot use a saline lake: standing beside one is not zero stress."""
     species = "Hippopotamus amphibius"
     occ = gpd.GeoDataFrame({"species": [species], "year": [2020]}, geometry=[Point(0, 0)], crs="EPSG:4326")
-    water = gpd.GeoDataFrame({"water_type": ["saline_lake", "river", "river"]}, geometry=[Point(0.001, 0), Point(0.05, 0), Point(-1, -1)], crs="EPSG:4326")
+    water = gpd.GeoDataFrame({"water_type": ["saline_lake", "river", "river"], "flow_m3s": [None, 50.0, 50.0]}, geometry=[Point(0.001, 0), Point(0.05, 0), Point(-1, -1)], crs="EPSG:4326")
     roads = gpd.GeoDataFrame({"road_class": ["primary"]}, geometry=[LineString([(-1, -1), (1, 1)])], crs="EPSG:4326")
     settlements = gpd.GeoDataFrame({"settlement_class": ["town"] * 2}, geometry=[Point(-1, -1), Point(1, 1)], crs="EPSG:4326")
 
-    out = compute_species_stress(occ, water=water.assign(), roads=roads, settlements=settlements, species=species)
+    out = compute_species_stress(occ, water=water, roads=roads, settlements=settlements, species=species)
     assert out["water_type"].iloc[0] == "river"
     assert out["stress_water"].iloc[0] > 0.2
 
     none_usable = compute_species_stress(occ, water=water.assign(water_type="saline_lake"), roads=roads, settlements=settlements, species=species)
     assert pd.isna(none_usable["stress_water"].iloc[0])
+
+
+def test_stress_view_skips_rivers_below_the_species_minimum():
+    """A hippo beside a trickle is not beside water it can live in."""
+    species = "Hippopotamus amphibius"
+    occ = gpd.GeoDataFrame({"species": [species], "year": [2020]}, geometry=[Point(0, 0)], crs="EPSG:4326")
+    water = gpd.GeoDataFrame({"water_type": ["river"] * 3, "flow_m3s": [0.01, 50.0, 50.0]}, geometry=[Point(0.001, 0), Point(0.05, 0), Point(-1, -1)], crs="EPSG:4326")
+    roads = gpd.GeoDataFrame({"road_class": ["primary"]}, geometry=[LineString([(-1, -1), (1, 1)])], crs="EPSG:4326")
+    settlements = gpd.GeoDataFrame({"settlement_class": ["town"] * 2}, geometry=[Point(-1, -1), Point(1, 1)], crs="EPSG:4326")
+
+    out = compute_species_stress(occ, water=water, roads=roads, settlements=settlements, species=species)
+    assert out["distance_to_water"].iloc[0] > 5_000
+
+    # Ruled-out water still shows the layer describes this place: max scarcity, not "no data".
+    far = water.assign(flow_m3s=[0.01, 0.01, 50.0])
+    assert compute_species_stress(occ, water=far, roads=roads, settlements=settlements, species=species)["stress_water"].iloc[0] == 1.0

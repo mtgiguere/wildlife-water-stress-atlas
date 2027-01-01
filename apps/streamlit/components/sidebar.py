@@ -28,6 +28,7 @@ This function is NOT unit tested — covered by Playwright E2E instead.
 import geopandas as gpd
 import streamlit as st
 
+from wildlife_water_stress_atlas.analytics.stress_engine import species_stressors
 from wildlife_water_stress_atlas.config.species import SPECIES_CONFIG
 
 # ---------------------------------------------------------------------------
@@ -95,6 +96,11 @@ def get_year_counts(gdf: gpd.GeoDataFrame) -> dict[int, int]:
 # ---------------------------------------------------------------------------
 
 
+def provenance_lines(species: str) -> list[str]:
+    """Say, per stressor, whether an expert has validated its numbers and where they come from."""
+    return [f"{c.stressor_id}: {'validated' if c.validated else 'not validated'}{f' ({c.source})' if c.source else ''}" for c in species_stressors(species)]
+
+
 def render_sidebar(gdf: gpd.GeoDataFrame) -> tuple[str, int]:  # pragma: no cover
     """
     Render the sidebar species selector, year slider, and stats panel.
@@ -155,5 +161,6 @@ def render_sidebar(gdf: gpd.GeoDataFrame) -> tuple[str, int]:  # pragma: no cove
     cfg = SPECIES_CONFIG[selected_species]
     st.sidebar.markdown(f"**Species:** *{selected_species}*")
     st.sidebar.markdown(f"**Water dependency:** {cfg['water_dependency']}")
+    st.sidebar.caption("Scoring values: " + " · ".join(provenance_lines(selected_species)))
 
     return selected_species, selected_year

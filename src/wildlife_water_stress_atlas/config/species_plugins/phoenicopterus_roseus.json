@@ -18,10 +18,12 @@
           "lake",
           "permanent_water",
           "river",
-          "saline_lake"
+          "saline_lake",
+          "salt_pan"
         ],
         "type_weights": {
           "saline_lake": 1.0,
+          "salt_pan": 1.0,
           "lake": 0.6,
           "river": 0.4,
           "permanent_water": 0.5

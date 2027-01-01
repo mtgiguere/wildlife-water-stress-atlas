@@ -182,3 +182,17 @@ def test_get_year_counts_returns_empty_dict_for_empty_gdf(empty_gdf):
     result = get_year_counts(empty_gdf)
 
     assert result == {}
+
+
+def test_provenance_lines_show_what_each_score_rests_on(monkeypatch):
+    from apps.streamlit.components.sidebar import provenance_lines
+    from wildlife_water_stress_atlas.config.species import SPECIES_CONFIG
+
+    water = next(s for s in SPECIES_CONFIG["Loxodonta africana"]["stressors"] if s["stressor_id"] == "water")
+    monkeypatch.setitem(water, "source", "Smith et al. 2021")
+    monkeypatch.setitem(water, "validated", True)
+
+    lines = provenance_lines("Loxodonta africana")
+
+    assert "water: validated (Smith et al. 2021)" in lines
+    assert "roads: not validated" in lines
