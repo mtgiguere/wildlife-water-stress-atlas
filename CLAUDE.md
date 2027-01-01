@@ -137,5 +137,5 @@ npx playwright test --config=playwright.visual.config.ts
 | Frontend (static) | Mapbox GL JS, vanilla JS |
 | Testing | pytest, pytest-cov, Hypothesis, Playwright |
 | Lint | Ruff (line-length 200, Py312 target) |
-| CI | GitHub Actions — lint, unit, PostGIS, browser and pip-audit on push/PR to main; weekly run adds live GBIF and Geofabrik checks |
+| CI | GitHub Actions — lint, unit, PostGIS, browser and pip-audit on push/PR to main; weekly run adds live GBIF, Geofabrik and GIRES checks |
 | Optional DB | PostgreSQL + PostGIS via SQLAlchemy + GeoAlchemy2 |

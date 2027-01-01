@@ -294,7 +294,7 @@ npx playwright test --config=playwright.visual.config.ts
 ```
 
 CI runs the unit, database and Mapbox browser tests on every pull request, and checks
-the live GBIF and Geofabrik services weekly. The Streamlit E2E tests run locally only.
+the live GBIF, Geofabrik and GIRES services weekly. The Streamlit E2E tests run locally only.
 
 > Note: two bug classes escape the unit/DOM suites — external-format assumptions
 > (e.g. a data source's layer name) and WebGL visual rendering. Both are
