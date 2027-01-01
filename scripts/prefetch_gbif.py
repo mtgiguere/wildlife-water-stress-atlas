@@ -32,6 +32,7 @@ NOTES:
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -146,10 +147,9 @@ def prefetch_species(scientific_name: str, force: bool = False) -> None:
         print("   ✅ Already cached — skipping. Use --force to re-fetch.")
         return
 
-    if force and cache_path.exists():
-        cache_path.unlink()
+    if force:
         delete_checkpoint(cache_path)
-        print("   🗑️  Cleared existing cache (--force)")
+        print("   🔄 Starting over (--force). The existing cache is kept until the new one is complete.")
 
     print("   ⏳ Fetching from GBIF...")
     start = time.time()
@@ -158,27 +158,25 @@ def prefetch_species(scientific_name: str, force: bool = False) -> None:
         records = fetch_all_with_checkpoint(scientific_name, cache_path)
 
         if not records:
-            print(f"   ⚠️  No records found for {scientific_name}")
-            return
+            raise ValueError(f"GBIF returned no records for {scientific_name}")
 
         gdf = occurrences_to_gdf(records)
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        gdf.to_file(cache_path, driver="GPKG")
+        partial = cache_path.with_name(f"{cache_path.stem}.partial.gpkg")
+        partial.unlink(missing_ok=True)
+        gdf.to_file(partial, driver="GPKG")
+        os.replace(partial, cache_path)
 
         elapsed = time.time() - start
         print(f"   ✅ {len(gdf):,} records cached in {elapsed:.1f}s → {cache_path}")
 
     except requests.Timeout:
-        print("   ⏱️  Timed out — checkpoint saved. Re-run to resume from where it stopped.")
+        print("   ⏱️  Timed out — checkpoint saved. Re-run WITHOUT --force to resume from where it stopped.")
+        raise
     except GBIFTruncationError:
-        # Deliberately NOT swallowed like other errors. A truncated species is
-        # not a per-species hiccup to log and move past — it means the query
-        # itself is wrong, and continuing would build a cache whose gaps are
-        # invisible downstream.
+        # The query itself is wrong, so there is nothing worth resuming.
         delete_checkpoint(cache_path)
         raise
-    except Exception as e:
-        print(f"   ❌ Failed: {e}")
 
 
 def finalize_from_checkpoint(scientific_name: str) -> None:
@@ -246,8 +244,15 @@ def main() -> None:
         prefetch_species(args.species, force=args.force)
     else:
         print(f"Fetching {len(SPECIES_CONFIG)} species...")
-        for scientific_name in SPECIES_CONFIG.keys():
-            prefetch_species(scientific_name, force=args.force)
+        failed = []
+        for scientific_name in SPECIES_CONFIG:
+            try:
+                prefetch_species(scientific_name, force=args.force)
+            except Exception as e:
+                print(f"   ❌ Failed: {e}")
+                failed.append(scientific_name)
+        if failed:
+            raise RuntimeError(f"Not fetched, so any existing cache is out of date: {', '.join(failed)}")
 
     print("\n" + "=" * 60)
     print("Done!")

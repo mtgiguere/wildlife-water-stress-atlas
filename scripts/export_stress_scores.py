@@ -179,13 +179,18 @@ def export_all_stress_scores(engine, output_dir: Path) -> None:
     threader = GenericThreader(jobs)
     results = threader.run()
 
-    # Report results — surface any per-species errors without failing the whole run
+    # Report every result, then fail if any species did
+    failed = []
     for scientific_name, result in zip(SPECIES_CONFIG.keys(), results, strict=False):
         if isinstance(result, Exception):
             print(f"  ERROR — {scientific_name}: {result}")
+            failed.append(scientific_name)
         else:
             slug = scientific_name.lower().replace(" ", "_")
             print(f"  → stress_scores_gbif_{slug}.geojson")
+
+    if failed:
+        raise RuntimeError(f"Not exported, so their old files are out of date: {', '.join(failed)}")
 
 
 def main():

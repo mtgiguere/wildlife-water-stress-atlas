@@ -127,8 +127,19 @@ data for.**
 - [x] **CI covers the boundaries:** real PostGIS, Mapbox browser and visual tests,
       locked versions, a weekly run with live provider checks, a Ruff commit hook,
       and the eight rules in `CLAUDE.md`.
-- [ ] **A failed country download must stop the fetch.** `fetch_all_osm_data` prints a
-      warning and writes the layer without it, and the gap then scores as "no threat".
+- [x] **Failures no longer look like missing threats** (branch
+      `fix/incomplete-downloads`). A country that cannot be downloaded or read stops
+      `fetch_road_data.py` and keeps the old files; the four export scripts and
+      `prefetch_gbif.py` finish the other species, then fail naming the ones that did
+      not work. `prefetch_gbif.py --force` keeps the old sightings until the new ones
+      are complete.
+- [ ] **21 African countries with sightings have almost no road data**, so 8,863 of
+      127,479 sightings (7%) are measured against roads in other countries, mostly
+      reading "no threat". Benin (5,360) is the largest. Cameroon is in
+      `TARGET_COUNTRIES` but its download was silently lost; the other 20 were never
+      listed. `within_layer_extent` is a bounding box and cannot see these holes. List
+      every African country before the refresh. Settlements currently cover 6 countries
+      (33,771 sightings without).
 - [ ] **Streamlit browser tests are out of date.** They expect the old elephant-only
       app; it now opens on Cheetah. Update them, then decide whether CI runs them (they
       need the Git LFS data files).

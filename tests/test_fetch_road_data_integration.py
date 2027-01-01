@@ -38,7 +38,7 @@ from scripts.fetch_road_data import (
     download_gpkg_zip,
     extract_roads_from_zip,
     extract_settlements_from_zip,
-    fetch_country_roads,
+    fetch_country_osm,
     get_geofabrik_url,
 )
 
@@ -122,10 +122,10 @@ def test_extract_roads_from_real_download_is_nonempty_wgs84(real_gpkg_zip):
 
 
 @pytest.mark.integration
-def test_fetch_country_roads_end_to_end_returns_major_roads():
+def test_fetch_country_osm_end_to_end_returns_major_roads():
     """Full pipeline against the real endpoint: download → extract → filter.
     The result must be non-empty and contain only major highway classes."""
-    result = fetch_country_roads(SLUG)
+    result = fetch_country_osm(SLUG)["roads"]
 
     assert not result.empty, "Real fetch returned zero major roads"
     assert set(result.columns) >= {"geometry", "highway"}

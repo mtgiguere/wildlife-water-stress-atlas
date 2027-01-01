@@ -250,12 +250,14 @@ def export_all_stress(
     Compute and write stress GeoJSON for every species in SPECIES_CONFIG.
 
     Water / roads / settlements are loaded once and reused. A species that fails
-    (e.g. missing cache file) is logged and skipped — the run continues.
+    (e.g. missing cache file) is logged, the rest still export, and the run then
+    raises RuntimeError naming it.
     """
     water = gpd.read_file(water_path)
     roads = load_all_threats({"sources": {"osm_roads": {"path": str(roads_path)}}}, bbox=AFRICA_BBOX)
     settlements = load_all_threats({"sources": {"osm_settlements": {"path": str(settlements_path)}}}, bbox=AFRICA_BBOX)
 
+    failed = []
     for scientific_name, cfg in SPECIES_CONFIG.items():
         slug = scientific_name.lower().replace(" ", "_")
         occurrences_path = data_dir / cfg["gbif_cache_file"]
@@ -265,6 +267,10 @@ def export_all_stress(
             print(f"  -> stress_gbif_{slug}.geojson")
         except Exception as e:
             print(f"  ERROR - {scientific_name}: {e}")
+            failed.append(scientific_name)
+
+    if failed:
+        raise RuntimeError(f"Not exported, so their old files are out of date: {', '.join(failed)}")
 
 
 def main() -> None:

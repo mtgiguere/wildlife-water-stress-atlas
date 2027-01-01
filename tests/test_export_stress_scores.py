@@ -464,15 +464,14 @@ def test_export_all_stress_scores_passes_correct_output_paths(tmp_path):
         assert expected in output_names, f"Missing output file for {scientific_name}"
 
 
-def test_export_all_stress_scores_handles_errors(tmp_path):
-    """export_all_stress_scores() prints error message when a species export fails."""
+def test_export_all_stress_scores_reports_failed_species(tmp_path):
+    """A failed species keeps its old file beside the new ones, so the run must not look successful."""
     from scripts.export_stress_scores import export_all_stress_scores
 
     mock_engine = MagicMock()
     error = ValueError("PostGIS connection failed")
 
-    with patch("scripts.export_stress_scores.export_stress_scores", side_effect=error):
-        # Should not raise — errors are caught and printed
+    with patch("scripts.export_stress_scores.export_stress_scores", side_effect=error), pytest.raises(RuntimeError, match="Loxodonta africana"):
         export_all_stress_scores(mock_engine, tmp_path)
 
 
