@@ -281,14 +281,15 @@ def test_real_postgis_picks_the_same_source_as_the_stress_view(species):
 
     from scripts.export_stress_scores import DB_URL, knn_query
     from wildlife_water_stress_atlas.analytics.overlap import add_distance_to_water
+    from wildlife_water_stress_atlas.analytics.water_access import filter_accessible_water
 
     engine = create_engine(DB_URL)
     rows = gpd.read_postgis(knn_query(species) + " LIMIT 200", engine, geom_col="geometry")
     weights = get_stressor_params(species, "water")["type_weights"]
     rows = rows[rows["covered"] & rows.geometry.x.between(25, 40) & rows.geometry.y.between(-10, 5)].reset_index(drop=True)
     assert len(rows) > 10
-    water = gpd.read_postgis("SELECT water_type, geometry FROM water_sources WHERE geometry && ST_MakeEnvelope(23, -12, 42, 7, 4326)", engine, geom_col="geometry")
-    python = add_distance_to_water(rows[["geometry"]], water, type_weights=weights)
+    water = gpd.read_postgis("SELECT water_type, flow_m3s, area_km2, months_water, geometry FROM water_sources WHERE geometry && ST_MakeEnvelope(23, -12, 42, 7, 4326)", engine, geom_col="geometry")
+    python = add_distance_to_water(rows[["geometry"]], filter_accessible_water(water, species), type_weights=weights)
     assert (python["water_type"].to_numpy() == rows["water_type"].to_numpy()).mean() > 0.95
 
 
@@ -487,3 +488,13 @@ def test_main_calls_export_all_stress_scores():
         mock_export.assert_called_once()
         call_kwargs = mock_export.call_args
         assert call_kwargs.kwargs.get("output_dir") == Path("apps/mapbox/data") or call_kwargs.args[1] == Path("apps/mapbox/data")
+
+
+@pytest.mark.parametrize("species", SPECIES_CONFIG)
+def test_knn_query_applies_the_same_limits_as_the_stress_view(species):
+    from scripts.export_stress_scores import knn_query
+    from wildlife_water_stress_atlas.analytics.water_access import usable_water_sql
+
+    sql = knn_query(species)
+    for predicate in usable_water_sql(species).values():
+        assert f"WHERE {predicate} ORDER BY" in sql

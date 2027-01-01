@@ -40,7 +40,8 @@ from sqlalchemy import create_engine
 from wildlife_water_stress_atlas.analytics.scoring import classify_stress_level
 from wildlife_water_stress_atlas.analytics.stress_engine import score_stressor
 from wildlife_water_stress_atlas.analytics.stressors import FeatureProximity
-from wildlife_water_stress_atlas.config.species import SPECIES_CONFIG, get_stressor_params
+from wildlife_water_stress_atlas.analytics.water_access import get_water_type_weights, usable_water_sql
+from wildlife_water_stress_atlas.config.species import SPECIES_CONFIG
 from wildlife_water_stress_atlas.ingest.gbif import OCCURRENCE_COLS
 from wildlife_water_stress_atlas.utils.generic_threader import GenericThreader
 
@@ -58,16 +59,17 @@ def knn_query(scientific_name: str) -> str:
     the same rule as overlap.add_distance_to_water(type_weights=...); an
     integration test holds the two together. Each type is its own literal
     subquery so Postgres can use that type's partial index (load_postgis).
+    usable_water_sql also rules out sources below the species' minimums.
 
     `covered` is the SQL form of overlap.within_layer_extent. LEFT JOIN so an
     empty water table yields uncovered occurrences rather than dropping them.
     """
     table = f"occurrences_{scientific_name.lower().replace(' ', '_')}"
-    weights = get_stressor_params(scientific_name, "water")["type_weights"]
+    weights = get_water_type_weights(scientific_name)
     nearest_per_type = "\n        UNION ALL\n".join(
-        f"""        (SELECT water_type, geometry, {float(weight)} AS weight FROM water_sources
-         WHERE water_type = '{water_type.replace("'", "''")}' ORDER BY o.geometry <-> geometry LIMIT 1)"""
-        for water_type, weight in weights.items()
+        f"""        (SELECT water_type, geometry, {float(weights[water_type])} AS weight FROM water_sources
+         WHERE {condition} ORDER BY o.geometry <-> geometry LIMIT 1)"""
+        for water_type, condition in usable_water_sql(scientific_name).items()
     )
     return f"""
     WITH extent AS (

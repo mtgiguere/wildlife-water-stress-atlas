@@ -44,9 +44,12 @@ stressors : list[dict] — one entry per stressor, each:
     params      : dict — kind-specific:
         water (RESOURCE): threshold_m > 0; accessible_types (non-empty list);
                           type_weights {type: (0.0, 1.0]} keyed by accessible_types.
+                          Optional minimums, see WATER_MINIMUMS.
         roads / settlements (HAZARD): threshold_m > 0; class_weights {class: [0.0, 1.0]}
                           covering KNOWN_ROAD_CLASSES / KNOWN_SETTLEMENT_CLASSES.
-All values are heuristic placeholders pending ecological validation.
+    source      : str, optional — where the numbers come from.
+    validated   : bool, optional — True once an expert has confirmed them; needs a source.
+Values not marked validated are heuristic placeholders.
 """
 
 from enum import Enum
@@ -86,6 +89,18 @@ KNOWN_SETTLEMENT_CLASSES: set[str] = {
     "town",
     "village",
     "hamlet",
+}
+
+
+# ---------------------------------------------------------------------------
+# Water minimums — the smallest source a species can use
+# ---------------------------------------------------------------------------
+# Optional water params → the water layer column each one limits. Leaving one out
+# means no limit. Applied by analytics/water_access.py.
+WATER_MINIMUMS: dict[str, str] = {
+    "min_flow_m3s": "flow_m3s",  # rivers: mean annual discharge
+    "min_area_km2": "area_km2",  # lakes, wetlands, pans
+    "min_months_water": "months_water",  # months per year holding water
 }
 
 
@@ -175,6 +190,31 @@ def _validate_water_stressor(species: str, entry: dict) -> None:
     for water_type, weight in weights.items():
         if not isinstance(weight, (int, float)) or not (0.0 < weight <= 1.0):
             raise ValueError(f"{species}/{water_type}: type_weight must be a number between 0 (exclusive) and 1 (inclusive)")
+
+    # A misspelled optional setting would otherwise be silently ignored.
+    unknown = params.keys() - {"threshold_m", "accessible_types", "type_weights"} - WATER_MINIMUMS.keys()
+    if unknown:
+        raise ValueError(f"{species}: unknown water settings {sorted(unknown)}. Optional ones are {sorted(WATER_MINIMUMS)}")
+
+    for param in WATER_MINIMUMS.keys() & params.keys():
+        value = params[param]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value < float("inf"):
+            raise ValueError(f"{species}: water {param} must be a positive number (leave it out for no limit)")
+        if param == "min_months_water" and value > 12:
+            raise ValueError(f"{species}: water min_months_water cannot exceed 12")
+
+
+def _validate_provenance(species: str, stressor: dict) -> None:
+    """Validate a stressor's optional source / validated fields."""
+    label = f"{species}: {stressor.get('stressor_id')}"
+    source = stressor.get("source")
+    if source is not None and (not isinstance(source, str) or not source.strip()):
+        raise ValueError(f"{label} source must be non-empty text")
+    validated = stressor.get("validated", False)
+    if not isinstance(validated, bool):
+        raise ValueError(f"{label} validated must be true or false")
+    if validated and source is None:
+        raise ValueError(f"{label} is marked validated but gives no source")
 
 
 def _validate_proximity_stressor(species: str, entry: dict, stressor_id: str, known_classes: set[str]) -> None:
@@ -277,6 +317,8 @@ def _validate_species_config(config: dict[str, dict]) -> None:
         _validate_water_stressor(species, cfg)
         _validate_proximity_stressor(species, cfg, "roads", KNOWN_ROAD_CLASSES)
         _validate_proximity_stressor(species, cfg, "settlements", KNOWN_SETTLEMENT_CLASSES)
+        for stressor in cfg["stressors"]:
+            _validate_provenance(species, stressor)
 
 
 # Build the registry from per-species plugin files (JSON) under species_plugins/.

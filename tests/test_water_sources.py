@@ -410,7 +410,7 @@ def test_combine_water_layers_still_works(mock_rivers_gdf, mock_lakes_gdf):
 
 
 def test_hydrorivers_produces_normalized_river_schema(monkeypatch, mock_rivers_gdf):
-    monkeypatch.setattr(WATER_READ_FILE, lambda *a, **k: mock_rivers_gdf)
+    monkeypatch.setattr(WATER_READ_FILE, lambda *a, **k: mock_rivers_gdf.assign(DIS_AV_CMS=0.25))
 
     source = HydroRivers("dummy/HydroRIVERS_v10_af.gdb")
     result = source.load()
@@ -418,6 +418,7 @@ def test_hydrorivers_produces_normalized_river_schema(monkeypatch, mock_rivers_g
     for col in ("water_type", "source_id", "mechanism", "permanence", "reliability", "months_water"):
         assert col in result.columns
     assert (result["water_type"] == "river").all()
+    assert (result["flow_m3s"] == 0.25).all()
 
 
 def test_hydrorivers_registered_in_source_registry():

@@ -10,6 +10,7 @@ GLWD v2 CLASS SCHEMA:
 GLWD v2 has 33 classes (not 12 as in v1). Key classes for elephants:
     1  = Freshwater lake
     2  = Saline lake
+    3  = Reservoir
     4  = Large river
     6  = Other permanent waterbody
     8  = Lacustrine, forested
@@ -25,9 +26,8 @@ GLWD v2 has 33 classes (not 12 as in v1). Key classes for elephants:
     21 = Ephemeral, non-forested
     32 = Salt pan, saline/brackish wetland
 
-Classes 1 and 4 are excluded from DEFAULT_WATER_CLASSES because
-Natural Earth already provides freshwater lakes (as polygons) and
-rivers (as lines, which are geometrically better for distance calc).
+Class 4 is excluded from DEFAULT_WATER_CLASSES because river lines are
+geometrically better for distance calc than rasterized river polygons.
 """
 
 from unittest.mock import MagicMock, patch
@@ -87,6 +87,8 @@ def make_raster_mock(data: np.ndarray, crs_epsg: int = 4326) -> MagicMock:
 # ---------------------------------------------------------------------------
 
 GLWD_CLASS_EXPECTATIONS = {
+    1: {"water_type": "lake", "permanence": "permanent", "reliability": 1.0, "months_water": 12},
+    3: {"water_type": "lake", "permanence": "permanent", "reliability": 1.0, "months_water": 12},
     2: {"water_type": "saline_lake", "permanence": "permanent", "reliability": 0.4, "months_water": 12},
     6: {"water_type": "permanent_water", "permanence": "permanent", "reliability": 0.9, "months_water": 12},
     8: {"water_type": "wetland", "permanence": "seasonal", "reliability": 0.7, "months_water": 8},
@@ -100,10 +102,10 @@ GLWD_CLASS_EXPECTATIONS = {
     18: {"water_type": "wetland", "permanence": "seasonal", "reliability": 0.5, "months_water": 4},
     19: {"water_type": "wetland", "permanence": "seasonal", "reliability": 0.5, "months_water": 4},
     21: {"water_type": "pan", "permanence": "ephemeral", "reliability": 0.3, "months_water": 2},
-    32: {"water_type": "pan", "permanence": "seasonal", "reliability": 0.5, "months_water": 4},
+    32: {"water_type": "salt_pan", "permanence": "seasonal", "reliability": 0.5, "months_water": 4},
 }
 
-EXPECTED_DEFAULT_CLASSES = {2, 6, 8, 9, 10, 11, 12, 13, 16, 17, 18, 19, 21, 32}
+EXPECTED_DEFAULT_CLASSES = {1, 2, 3, 6, 8, 9, 10, 11, 12, 13, 16, 17, 18, 19, 21, 32}
 
 
 # ---------------------------------------------------------------------------
@@ -142,11 +144,11 @@ def test_glwd_default_water_classes_are_correct():
     assert source.water_classes == EXPECTED_DEFAULT_CLASSES
 
 
-def test_glwd_default_excludes_freshwater_lake_class():
-    # Class 1 (freshwater lake) should NOT be in defaults —
-    # Natural Earth lakes already cover this, avoiding duplication
+def test_glwd_default_includes_freshwater_lakes_and_reservoirs():
+    # These were left out for Natural Earth lakes to supply, which nothing loaded:
+    # Victoria, Malawi, Tanganyika and Kariba were missing from every score.
     source = GLWDWetlands("dummy/glwd.tif")
-    assert 1 not in source.water_classes
+    assert {1, 3} <= source.water_classes
 
 
 def test_glwd_default_excludes_large_river_class():
@@ -165,7 +167,9 @@ def test_glwd_default_excludes_large_river_class():
 @pytest.mark.parametrize(
     "glwd_class,expected_type",
     [
+        (1, "lake"),
         (2, "saline_lake"),
+        (3, "lake"),
         (6, "permanent_water"),
         (8, "wetland"),
         (9, "wetland"),
@@ -178,7 +182,7 @@ def test_glwd_default_excludes_large_river_class():
         (18, "wetland"),
         (19, "wetland"),
         (21, "pan"),
-        (32, "pan"),
+        (32, "salt_pan"),
     ],
 )
 def test_glwd_sets_correct_water_type_per_class(glwd_class, expected_type):
@@ -296,15 +300,14 @@ def test_glwd_permanence_per_class(glwd_class, expected_permanence):
 
 
 def test_glwd_only_includes_pixels_matching_water_classes():
-    # Raster with class 32, 21, and 1 — class 1 not in defaults so excluded
-    data = np.array([[32, 21], [1, 0]], dtype=np.uint8)
+    # Raster with class 32, 21, and 4 — class 4 not in defaults so excluded
+    data = np.array([[32, 21], [4, 0]], dtype=np.uint8)
 
     with patch(RASTERIO_OPEN, return_value=make_raster_mock(data)):
         source = GLWDWetlands("dummy/glwd.tif")
         result = source.load()
 
-    assert set(result["water_type"]).issubset({"pan", "saline_lake", "permanent_water", "wetland", "floodplain"})
-    assert "lake" not in set(result["water_type"])
+    assert set(result["water_type"]) == {"pan", "salt_pan"}
 
 
 def test_glwd_none_water_classes_uses_defaults():
@@ -314,8 +317,7 @@ def test_glwd_none_water_classes_uses_defaults():
         source = GLWDWetlands("dummy/glwd.tif", water_classes=None)
         result = source.load()
 
-    # Class 1 excluded from defaults — only 32, 21, 9 should appear
-    assert set(result["water_type"]) == {"pan", "wetland"}
+    assert set(result["water_type"]) == {"pan", "salt_pan", "wetland", "lake"}
 
 
 def test_glwd_empty_water_classes_raises_value_error():
@@ -331,7 +333,7 @@ def test_glwd_unknown_class_value_in_raster_is_ignored():
         source = GLWDWetlands("dummy/glwd.tif", water_classes={99, 32})
         result = source.load()
 
-    assert set(result["water_type"]) == {"pan"}
+    assert set(result["water_type"]) == {"salt_pan"}
 
 
 # ---------------------------------------------------------------------------
@@ -421,7 +423,7 @@ def test_glwd_skips_class_not_in_class_map():
         source = GLWDWetlands("dummy/glwd.tif", water_classes={99, 32})
         result = source.load()
 
-    assert set(result["water_type"]) == {"pan"}
+    assert set(result["water_type"]) == {"salt_pan"}
 
 
 def test_glwd_returns_empty_geodataframe_when_no_matching_pixels():
@@ -679,4 +681,25 @@ def test_load_all_water_passes_water_classes_to_glwd():
         }
         result = load_all_water(config, bbox=(0, 0, 2, 2))
 
-    assert set(result["water_type"]) == {"pan"}
+    assert set(result["water_type"]) == {"salt_pan"}
+
+
+# ---------------------------------------------------------------------------
+# CRS without an EPSG code
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("source", [GLWDWetlands("dummy.tif", water_classes={1}), JRCGlobalSurfaceWater("dummy.tif", min_occurrence=1)], ids=["glwd", "jrc"])
+def test_raster_whose_crs_has_no_epsg_code_still_loads(source):
+    """to_epsg() is a database lookup, and it returns None for real WGS 84 files when
+    another install (e.g. PostGIS) points rasterio at an incompatible proj.db."""
+    raster = make_raster_mock(np.array([[1, 0], [0, 0]], dtype=np.uint8))
+    wgs84 = CRS.from_wkt('GEOGCS["unnamed",DATUM["unnamed",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]]')
+    assert wgs84.to_epsg() is None
+    raster.__enter__.return_value.meta["crs"] = wgs84
+
+    with patch(RASTERIO_OPEN, return_value=raster):
+        result = source.load()
+
+    assert result.crs.to_epsg() == 4326
+    assert result.total_bounds == pytest.approx([0, 1, 1, 2])

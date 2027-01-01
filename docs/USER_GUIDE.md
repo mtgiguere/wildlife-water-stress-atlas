@@ -58,7 +58,7 @@ kind takes no new code** — just a small plugin file declaring its name and kin
 
 ---
 
-## 4. The three numbers you set (and what they do)
+## 4. The numbers you set (and what they do)
 
 For a species' stressor you provide up to three things. Here's what each one
 *physically means* and how it changes the picture on the map.
@@ -81,8 +81,37 @@ The distance at which the effect runs out.
 Not all roads (or towns) are equal. A motorway is deadlier than a footpath; a
 city looms larger than a hamlet. You give each class a weight. `0.0` means *that
 class poses no threat to this animal* (e.g. a footpath to an elephant). Water
-uses `type_weights` in the same spirit — how *reliable* each water type is
-(a permanent lake vs a seasonal pan).
+uses `type_weights` in the same spirit — how *good* each water type is for this
+animal (a permanent lake vs a seasonal pan). Water types you leave out of
+`accessible_types` don't count as water for it at all.
+
+The types in the data are `river`, `lake` (including reservoirs),
+`permanent_water`, `saline_lake`, `wetland`, `floodplain`, `pan` (fresh,
+short-lived) and `salt_pan` (salt pans and brackish wetland). Salty water is its
+own type so that you can give it to a flamingo and keep it from a frog.
+
+### Water minimums — "how much water does it need?" (optional)
+Water only. Smaller sources are ignored, as if they weren't there. Leave a
+setting out for no limit.
+
+| Setting | Meaning | Applies to |
+|---|---|---|
+| `min_flow_m3s` | average flow, in cubic metres per second | rivers |
+| `min_area_km2` | surface area, in square kilometres | lakes, wetlands, floodplains, pans |
+| `min_months_water` | months per year it holds water (1–12) | everything |
+
+```json
+"params": { "threshold_m": 15000, "min_flow_m3s": 0.1, "min_area_km2": 0.5, ... }
+```
+
+What the data can and can't tell you:
+- Flow is a **yearly average**. A river that is dry for months can still pass.
+- Every river is assumed to hold water 12 months a year, so `min_months_water`
+  does not catch seasonal rivers. For other types it is estimated from the type.
+- A large wetland may be mapped as several touching pieces, each with its own area.
+- There is no depth, volume or measured salinity.
+- A source with no value for a setting passes it (a few large rivers outside the
+  HydroRIVERS network have no flow).
 
 ---
 
@@ -103,10 +132,13 @@ sensitivity 0.8, motorway weight 1.0:*
 
 **Resource (water):**
 ```
-score = min(distance / threshold_m, 1.0)
+score = sensitivity × min(distance / (type_weight × threshold_m), 1.0)
 ```
-*Worked example — an elephant 150 km from water, threshold 300 km:*
-`min(150/300, 1) = 0.5` → moderate water stress. At 300 km+ it's 1.0 (maxed).
+The animal is scored on whichever usable source gives the **lowest** stress, which
+is not always the nearest one.
+*Worked example — an elephant 60 km from a river (weight 1.0), threshold 300 km:*
+`min(60 / (1.0 × 300), 1) = 0.2`. If its only water were a pan (weight 0.4) at the
+same distance: `min(60 / (0.4 × 300), 1) = 0.5`.
 
 **Ambient (e.g. pesticide):**
 ```
@@ -208,8 +240,9 @@ math, just over the stressors you've left switched on.
 - **Run it:** after editing files, an engineer (or you, following the README)
   runs the export step; your new/updated scores flow to the map. The goal is a
   fast edit → see-it loop.
-- **Cite your work:** every expert value can carry a `source` and a `validated`
-  flag, and each species has a `rationale`. Please fill these — the atlas is a
+- **Cite your work:** every stressor can carry a `source` (text) and a `validated`
+  flag (`true` needs a `source`), and each species has a `rationale`. The
+  Streamlit app shows the first two beside the species. Please fill these — the atlas is a
   decision-support tool for conservation partners, and a number is only as
   trustworthy as its provenance. All current default values are *heuristic
   placeholders* awaiting exactly your kind of validation.

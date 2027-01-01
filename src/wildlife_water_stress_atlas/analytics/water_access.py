@@ -26,7 +26,7 @@ filter_accessible_water() and into the distance calculation.
 
 import geopandas as gpd
 
-from wildlife_water_stress_atlas.config.species import get_stressor_params
+from wildlife_water_stress_atlas.config.species import WATER_MINIMUMS, get_stressor_params
 
 
 def filter_accessible_water(
@@ -40,6 +40,12 @@ def filter_accessible_water(
     Adding a new water type to SPECIES_CONFIG is all that's needed to make
     it visible to this filter — no changes required here.
 
+    Also drops sources smaller than the species' optional minimums
+    (WATER_MINIMUMS). A source with no value for a measure passes it: a lake has
+    no flow, and an unmeasured river is not known to be too small.
+
+    usable_water_sql() is the same rule for PostGIS; keep them in step.
+
     Args:
         water   : GeoDataFrame with a 'type' column describing each water
                   source type (e.g. "river", "lake", "pan").
@@ -52,12 +58,37 @@ def filter_accessible_water(
 
     Raises:
         KeyError: If species is not found in SPECIES_CONFIG.
+        ValueError: If the species sets a minimum the layer has no column for.
     """
     # Reads the water stressor's accessible_types from the species' stressors
     # list. Raises KeyError if the species (or its water stressor) is unknown.
-    allowed_types = get_stressor_params(species, "water")["accessible_types"]
+    params = get_stressor_params(species, "water")
+    usable = water["water_type"].isin(params["accessible_types"])
 
-    return water[water["water_type"].isin(allowed_types)].copy()
+    for param, column in WATER_MINIMUMS.items():
+        if param not in params:
+            continue
+        if column not in water.columns:
+            raise ValueError(f"{species} sets {param}, but the water layer has no {column} column. Rebuild it with scripts/build_scoring_water.py")
+        size = water[column].astype(float)
+        usable &= size.isna() | (size >= params[param])
+
+    return water[usable].copy()
+
+
+def usable_water_sql(species: str) -> dict[str, str]:
+    """
+    filter_accessible_water as SQL: one water_sources condition per accessible type.
+
+    load_postgis builds its partial indexes from these exact strings, so the
+    planner can match them to knn_query's.
+
+    Returns:
+        {water_type: condition}, e.g. {"river": "water_type = 'river' AND ..."}.
+    """
+    params = get_stressor_params(species, "water")
+    minimums = "".join(f" AND ({column} IS NULL OR {column} >= {float(params[param])})" for param, column in WATER_MINIMUMS.items() if param in params)
+    return {t: f"water_type = '{t.replace(chr(39), chr(39) * 2)}'{minimums}" for t in params["accessible_types"]}
 
 
 def get_water_type_weights(species: str) -> dict[str, float]:

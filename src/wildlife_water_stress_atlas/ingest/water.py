@@ -35,6 +35,9 @@ Every source class produces these columns:
     months_water : int   (1–12) — typical months per year water is present
     region       : str   — geographic region label (e.g. "africa")
 
+HydroRivers adds flow_m3s (mean annual discharge), and the scoring layer adds
+area_km2 for polygons. Both are null where the measure does not apply.
+
 TEMPORAL DIMENSION:
 -------------------
 All source classes accept a `month` parameter (1–12) for future monthly
@@ -63,7 +66,6 @@ import numpy as np
 import pandas as pd
 import rasterio
 import rasterio.features
-from rasterio.crs import CRS
 from shapely.geometry import box, shape
 
 logger = logging.getLogger(__name__)
@@ -315,16 +317,17 @@ class HydroRivers(WaterSource):
     HydroRIVERS is ~1.5M segments for Africa vs the ~thousands in the Natural
     Earth centerlines — the density that makes distance-to-water accurate for
     animals that live in small/seasonal rivers (e.g. hippos, which otherwise read
-    as ~14 km from "mapped" water when they're sitting in it). Only geometry is
-    needed for the distance calc, so we read geometry-only to stay memory-lean
-    over 1.5M lines. Stream-order metadata (ORD_STRA) could later set per-segment
-    reliability; treated as permanent surface water for now.
+    as ~14 km from "mapped" water when they're sitting in it). We read only the
+    geometry and DIS_AV_CMS, to stay memory-lean over 1.5M lines.
+
+    flow_m3s is a yearly AVERAGE: a river that runs dry for months can still have
+    a healthy one. months_water is 12 for every segment because HydroRIVERS does
+    not say which are seasonal.
     """
 
     def load(self) -> gpd.GeoDataFrame:
-        """Load the HydroRIVERS geodatabase and return a normalized GeoDataFrame."""
-        # columns=[] → geometry only (the attribute table is large and unused here).
-        gdf = gpd.read_file(self.filepath, columns=[])
+        """Load the HydroRIVERS geodatabase: the normalized schema plus flow_m3s."""
+        gdf = gpd.read_file(self.filepath, columns=["DIS_AV_CMS"])
 
         if gdf.crs is None:
             gdf = gdf.set_crs("EPSG:4326")
@@ -333,7 +336,7 @@ class HydroRivers(WaterSource):
 
         gdf = self._clip_to_bbox(gdf)
 
-        return self._normalize(
+        result = self._normalize(
             gdf,
             water_type="river",
             mechanism=WaterMechanism.PERMANENT_SURFACE,
@@ -341,6 +344,8 @@ class HydroRivers(WaterSource):
             reliability=1.0,
             months_water=12,
         )
+        result["flow_m3s"] = gdf["DIS_AV_CMS"].astype(float)
+        return result
 
 
 # ---------------------------------------------------------------------------
@@ -358,6 +363,8 @@ class GLWDWetlands(WaterSource):
 
     CLASS MAP (GLWD v2):
     --------------------
+    1  = Freshwater lake     → lake            (permanent, reliability 1.0)
+    3  = Reservoir           → lake            (permanent, reliability 1.0)
     2  = Saline lake         → saline_lake     (permanent, reliability 0.4)
     6  = Other permanent     → permanent_water  (permanent, reliability 0.9)
     8  = Lacustrine forested → wetland          (seasonal,  reliability 0.7)
@@ -371,11 +378,10 @@ class GLWDWetlands(WaterSource):
     18 = Palustrine seas. sat. forested → wetland    (seasonal, 0.5)
     19 = Palustrine seas. sat. non-for  → wetland    (seasonal, 0.5)
     21 = Ephemeral non-forested         → pan        (ephemeral, 0.3)
-    32 = Salt pan, saline/brackish      → pan        (seasonal,  0.5)
+    32 = Salt pan, saline/brackish      → salt_pan   (seasonal,  0.5)
 
     EXCLUDED FROM DEFAULTS:
     -----------------------
-    Class 1 (Freshwater lake) — Natural Earth lakes already cover this
     Class 4 (Large river)     — Natural Earth rivers as lines are
                                 geometrically better for distance calc
 
@@ -392,6 +398,20 @@ class GLWDWetlands(WaterSource):
     """
 
     CLASS_MAP: dict[int, dict] = {
+        1: {
+            "water_type": "lake",
+            "mechanism": WaterMechanism.PERMANENT_SURFACE,
+            "permanence": "permanent",
+            "reliability": 1.0,
+            "months_water": 12,
+        },
+        3: {
+            "water_type": "lake",
+            "mechanism": WaterMechanism.PERMANENT_SURFACE,
+            "permanence": "permanent",
+            "reliability": 1.0,
+            "months_water": 12,
+        },
         2: {
             "water_type": "saline_lake",
             "mechanism": WaterMechanism.PERMANENT_SURFACE,
@@ -484,7 +504,7 @@ class GLWDWetlands(WaterSource):
             "months_water": 2,
         },
         32: {
-            "water_type": "pan",
+            "water_type": "salt_pan",
             "mechanism": WaterMechanism.SEASONAL_SURFACE,
             "permanence": "seasonal",
             "reliability": 0.5,
@@ -492,9 +512,9 @@ class GLWDWetlands(WaterSource):
         },
     }
 
-    # Classes 1 (freshwater lake) and 4 (large river) intentionally excluded
-    # — covered by Natural Earth sources which have better geometry types
-    DEFAULT_WATER_CLASSES = {2, 6, 8, 9, 10, 11, 12, 13, 16, 17, 18, 19, 21, 32}
+    # Class 4 (large river) intentionally excluded: river lines are better
+    # geometry for distance than rasterized river polygons
+    DEFAULT_WATER_CLASSES = {1, 2, 3, 6, 8, 9, 10, 11, 12, 13, 16, 17, 18, 19, 21, 32}
 
     def __init__(
         self,
@@ -546,10 +566,8 @@ class GLWDWetlands(WaterSource):
                 class_meta = self.CLASS_MAP[glwd_class]
                 mask = (data == glwd_class).astype(np.uint8)
 
-                for geom_dict, value in rasterio.features.shapes(mask, transform=transform):
-                    if value != 1:
-                        continue
-
+                # mask= skips the background, which would otherwise be one huge polygon per class.
+                for geom_dict, _ in rasterio.features.shapes(mask, mask=mask.astype(bool), transform=transform):
                     all_features.append(
                         {
                             "geometry": shape(geom_dict),
@@ -567,7 +585,7 @@ class GLWDWetlands(WaterSource):
                 crs="EPSG:4326",
             )
 
-        gdf = gpd.GeoDataFrame(all_features, crs=CRS.to_epsg(crs) if crs else "EPSG:4326")
+        gdf = gpd.GeoDataFrame(all_features, crs=crs or "EPSG:4326")
 
         if gdf.crs is None or gdf.crs.to_epsg() != 4326:
             gdf = gdf.to_crs("EPSG:4326")
@@ -682,7 +700,7 @@ class JRCGlobalSurfaceWater(WaterSource):
                 crs="EPSG:4326",
             )
 
-        gdf = gpd.GeoDataFrame(all_features, crs=CRS.to_epsg(crs) if crs else "EPSG:4326")
+        gdf = gpd.GeoDataFrame(all_features, crs=crs or "EPSG:4326")
 
         if gdf.crs is None or gdf.crs.to_epsg() != 4326:
             gdf = gdf.to_crs("EPSG:4326")

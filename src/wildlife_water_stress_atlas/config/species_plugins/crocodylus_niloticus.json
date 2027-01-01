@@ -12,8 +12,11 @@
     {
       "stressor_id": "water",
       "sensitivity": 1.0,
+      "source": "Placeholder: min_flow_m3s from a 2026-12 sensitivity run (at 0.1 both hippos and crocodiles keep their rivers), not reviewed by an ecologist",
+      "validated": false,
       "params": {
         "threshold_m": 10000,
+        "min_flow_m3s": 0.1,
         "accessible_types": [
           "floodplain",
           "lake",

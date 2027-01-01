@@ -106,6 +106,25 @@ data for.**
       and the raw nearest source won. Share at high water stress: reed frog
       41.2% → 18.9%, clawed frog 13.5% → 8.5%, flamingo 12.1% → 11.0%.
 
+- [x] **Lakes restored, and species can set water minimums** (branch
+      `feat/usable-water-limits`). Freshwater lakes and reservoirs (Victoria,
+      Tanganyika, Malawi, Kariba…) were in no scoring layer: GLWD class 1 was left
+      out for Natural Earth lakes that nothing loaded. Water params now take optional
+      `min_flow_m3s`, `min_area_km2` and `min_months_water`; hippo and crocodile use
+      0.1 m³/s as an unreviewed placeholder. GLWD class 32 is its own `salt_pan`
+      type, so `pan` means fresh. `source` / `validated` are checked and shown in
+      Streamlit. On a fixed sample of up to 1,500 records per species, mean stress moved: hippo
+      0.056 → 0.099, crocodile 0.044 → 0.067, flamingo 0.182 → 0.137. Elephant did
+      not move (0.004): see Phase D. The published map data is NOT regenerated.
+- [ ] **Water salinity as a measured value** (`max_salinity`). Needs a dataset.
+      Frogs are the main case: river mouths and mildly salty wetlands count as
+      fresh today. Apply it as a hard cutoff ("a cliff, not a line").
+- [ ] **Seasonal rivers.** Flow is a yearly average and every river is assumed to
+      hold water 12 months, so `min_months_water` cannot catch a seasonal one.
+- [ ] **Check HydroLAKES** for lake volume and depth.
+- [ ] **Road integration tests fail:** Geofabrik's `sao-tome-and-principe` download
+      returns 404 (seen 2026-12-31).
+
 ### 🟡 Open expert decision (do not guess — see ResourceStressor docstring)
 
 Water reliability is applied as **effective distance**, not as a **floor**.
@@ -119,12 +138,9 @@ for that is the per-feature `permanence` / `months_water` the water schema
 already carries (and still does not use), not a per-type weight that also
 encodes suitability. An ecologist should decide.
 
-**⚠️ HydroRIVERS segments are all treated as permanent water, and this now decides
-the result.** 45% of them average under 0.1 m³/s and 10% have zero mean discharge,
-so dry channels count as rivers. With them in, 8 of 11 species show ~0% high water
-stress (elephant mean 0.004), and a river is the chosen source for 57–91% of
-those species' records. `DIS_AV_CMS` / `ORD_STRA` could set reliability or a
-cutoff; the threshold is an expert's call. Settle it before publishing.
+**⚠️ HydroRIVERS segments still count as year-round water for nine species.** 45% of
+them average under 0.1 m³/s and 10% have zero mean discharge. Only hippo and
+crocodile set `min_flow_m3s`; an ecologist should set it for the rest.
 
 ### Also worth knowing
 

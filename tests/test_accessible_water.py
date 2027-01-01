@@ -21,6 +21,7 @@ from shapely.geometry import LineString, Polygon
 from wildlife_water_stress_atlas.analytics.water_access import (
     filter_accessible_water,
     get_water_type_weights,
+    usable_water_sql,
 )
 from wildlife_water_stress_atlas.config.species import get_stressor_params
 
@@ -176,3 +177,70 @@ def test_filter_accessible_water_result_is_a_copy():
 
     # Original should be untouched
     assert list(water["water_type"]) == ["river", "lake"]
+
+
+# ---------------------------------------------------------------------------
+# Minimum source size (min_flow_m3s, min_area_km2, min_months_water)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def elephant_params(monkeypatch):
+    """Elephant water params with no minimums, restored afterwards."""
+    params = get_stressor_params("Loxodonta africana", "water")
+    for key in ("min_flow_m3s", "min_area_km2", "min_months_water"):
+        monkeypatch.delitem(params, key, raising=False)
+    return params
+
+
+@pytest.fixture
+def sized_water():
+    return gpd.GeoDataFrame(
+        {
+            "name": ["trickle", "big river", "unmeasured river", "pond", "big lake"],
+            "water_type": ["river", "river", "river", "lake", "lake"],
+            "flow_m3s": [0.05, 0.1, None, None, None],
+            "area_km2": [None, None, None, 0.2, 500.0],
+            "months_water": [12, 12, 12, 4, 12],
+        },
+        geometry=[LineString([(0, 0), (1, 1)])] * 5,
+        crs="EPSG:4326",
+    )
+
+
+@pytest.mark.parametrize(
+    "minimum,dropped",
+    [
+        ({}, set()),
+        # A source is only held to measures it has: a lake has no flow, and one that equals the minimum counts.
+        ({"min_flow_m3s": 0.1}, {"trickle"}),
+        ({"min_area_km2": 1}, {"pond"}),
+        ({"min_months_water": 6}, {"pond"}),
+        ({"min_flow_m3s": 0.1, "min_area_km2": 1}, {"trickle", "pond"}),
+    ],
+)
+def test_filter_drops_sources_below_the_species_minimums(monkeypatch, elephant_params, sized_water, minimum, dropped):
+    for key, value in minimum.items():
+        monkeypatch.setitem(elephant_params, key, value)
+
+    kept = filter_accessible_water(sized_water, "Loxodonta africana")
+
+    assert set(sized_water["name"]) - set(kept["name"]) == dropped
+
+
+def test_filter_refuses_a_layer_that_cannot_honour_a_minimum(monkeypatch, elephant_params, sized_water):
+    """Ignoring the setting would silently score against water the expert ruled out."""
+    monkeypatch.setitem(elephant_params, "min_flow_m3s", 0.1)
+    with pytest.raises(ValueError, match="flow_m3s"):
+        filter_accessible_water(sized_water.drop(columns="flow_m3s"), "Loxodonta africana")
+
+
+def test_usable_water_sql_states_type_and_minimums(monkeypatch, elephant_params):
+    assert usable_water_sql("Loxodonta africana")["river"] == "water_type = 'river'"
+
+    monkeypatch.setitem(elephant_params, "min_flow_m3s", 0.1)
+    monkeypatch.setitem(elephant_params, "min_months_water", 6)
+    sql = usable_water_sql("Loxodonta africana")
+
+    assert set(sql) == set(elephant_params["accessible_types"])
+    assert sql["river"] == "water_type = 'river' AND (flow_m3s IS NULL OR flow_m3s >= 0.1) AND (months_water IS NULL OR months_water >= 6.0)"
