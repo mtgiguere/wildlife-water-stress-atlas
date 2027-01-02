@@ -57,6 +57,30 @@ Still wrong or unsure: the Letaba and the Sabie at Skukuza have no usable gauge,
 Olifants inside Kruger follows a gauge that stopped in 1970. Half the gauges stopped
 before the late 1990s. Everywhere else is still the prediction.
 
+## Next test: places the rule has never seen
+
+Written 2027-01-01, before any of these tracks were downloaded. Do not change it after
+seeing results; report whatever comes out, for every place.
+
+**Question:** does counting small named waterholes find water elephants really use, or did
+it only fit Etosha and Kruger?
+
+**Tracks** (Dryad, CC0): southern Africa (doi.org/10.5061/dryad.5mkkwh7m4), the western
+Okavango (doi.org/10.5061/dryad.6hdr7src3) and Gorongosa (doi.org/10.5061/dryad.6v5v88g).
+
+- **Method:** exactly as above. June to October, 3-day periods, 1 km, chance from 5 km
+  shifts, and the water rule as merged in `feat/river-gauges`.
+- **Left out:** animals with positions in the Etosha or Kruger areas already used, and
+  captive elephants before their release.
+- **A place is** one study area. The southern Africa set is split if its herds do not
+  overlap.
+- **It can be judged** with 5 or more animals and 3 or more small named waterholes in
+  the area. Otherwise it is reported as "no test".
+- **The rule holds in a place** if visits minus chance is higher with small named
+  waterholes than with marked ones only.
+- **If it fails** in most places that can be judged, we go back to marked ones only,
+  outside the parks where it was shown to work.
+
 ## Limits
 
 - Two parks, one species, 29 animals, tracked 13 to 20 years before the map was made.
