@@ -139,7 +139,7 @@ those water sources weren't in the data. GLWD v2 now correctly captures them.
 | GIRES v1.0 | Table (`.dbf`) | Which of those rivers stop flowing for a month or more each year |
 | GLWD v2 | GeoTIFF (raster) | Wetlands, pans, floodplains, saline lakes |
 | JRC Global Surface Water | GeoTIFF tiles | Seasonal and ephemeral surface water |
-| OpenStreetMap (Overpass API) | REST API | Waterholes, ponds and reservoirs marked as holding water all year |
+| OpenStreetMap (Overpass API) | REST API | Waterholes, ponds and reservoirs taken to hold water all year |
 | GBIF API | REST API | Species occurrence records (paginated, cached) |
 | Geofabrik / OpenStreetMap | GeoPackage (`.gpkg.zip`) | Major roads AND settlements (cities/towns/villages/hamlets) across Africa — the human pressure layers, both extracted from one download pass |
 

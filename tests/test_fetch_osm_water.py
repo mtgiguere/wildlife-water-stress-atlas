@@ -14,7 +14,7 @@ import pytest
 from shapely.geometry import Point
 
 from scripts.fetch_osm_water import fetch_osm_water
-from wildlife_water_stress_atlas.ingest.osm_water import is_usable_water, lasts_all_year, query_water
+from wildlife_water_stress_atlas.ingest.osm_water import is_usable_water, lasts_all_year, query_water, year_round_evidence
 
 
 @pytest.fixture
@@ -64,6 +64,10 @@ ELEMENTS = [
             {"type": "way", "role": "inner", "geometry": _line((11, 1), (12, 1), (12, 2), (11, 2), (11, 1))},
         ],
     },
+    # Does not say how long it lasts: counted if it is small and has a name.
+    {"type": "node", "id": 5, "lon": 18.0, "lat": -19.0, "tags": {"natural": "waterhole", "name": "Okaukuejo"}},
+    {"type": "node", "id": 6, "lon": 18.1, "lat": -19.0, "tags": {"natural": "waterhole"}},
+    {"type": "way", "id": 7, "geometry": _line((20, 0), (21, 0), (21, 1), (20, 1), (20, 0)), "tags": {"natural": "water", "name": "Lake Natron"}},
     {"type": "node", "id": 4, "lon": 17.0, "lat": -19.0, "tags": {**POND, "water": "wastewater"}},
 ]
 
@@ -77,13 +81,14 @@ def test_fetch_writes_usable_water_with_its_shape_and_source(tmp_path, serve):
     fetch_osm_water(out, serve(_answer(ELEMENTS)))
 
     water = gpd.read_file(out).set_index("osm_id")
-    assert water["salty"].to_dict() == {"node/1": False, "way/2": True, "relation/3": False}
+    assert water["salty"].to_dict() == {"node/1": False, "way/2": True, "relation/3": False, "node/5": False}
+    assert water["evidence"].to_dict() == {"node/1": "marked", "way/2": "marked", "relation/3": "marked", "node/5": "named"}
     assert water.geometry["node/1"].equals(Point(16, -19))
     assert water.geometry["way/2"].area == pytest.approx(1)
     assert water.geometry["relation/3"].area == pytest.approx(16 - 1)
     source = json.loads(out.with_suffix(".source.json").read_text(encoding="utf-8"))
     assert source["osm_timestamp"] == "2027-01-01T00:00:00Z"
-    assert source["features"] == 3
+    assert source["features"] == 4
     assert "OpenStreetMap contributors" in source["attribution"]
 
 
@@ -108,6 +113,30 @@ def test_fetch_writes_usable_water_with_its_shape_and_source(tmp_path, serve):
 )
 def test_only_open_water_marked_year_round_counts(tags, usable):
     assert bool(is_usable_water(tags) and lasts_all_year(tags)) is usable
+
+
+@pytest.mark.parametrize(
+    "tags,area_km2,evidence",
+    [
+        ({"natural": "water", "name": "Guvalala Pan"}, 0.01, "named"),
+        ({"natural": "water", "name": "Guvalala Pan"}, 1.0, "named"),
+        ({"natural": "water", "name": "Lake Eyasi"}, 1.01, None),  # lakes come from GLWD, which knows salty from fresh
+        ({"natural": "water"}, 0.01, None),
+        ({"natural": "water", "name": " "}, 0.01, None),
+        ({"natural": "water", "name": "Big", "intermittent": "no"}, 500, "marked"),
+        ({"natural": "water", "name": "Moringa", "intermittent": "yes"}, 0.01, None),
+        ({"natural": "spring", "name": "Aus"}, 0, None),  # springs were not tested against real animals
+        ({"natural": "spring", "intermittent": "no"}, 0, "marked"),
+        ({"natural": "water", "water": "wastewater", "name": "Works"}, 0.01, None),
+        *[
+            ({"natural": "water", "name": n}, 0.5, None)
+            for n in ("Sebkhet Fares", "سبخة قربة", "Chott El Frain", "Kauroko Salt Pan", "Dry Lake Salt Bed", "Salinas", "Oued Tenanet", "وادي الرمل", "Umsindusi River")
+        ],
+        *[({"natural": "water", "name": n}, 0.5, "named") for n in ("Sand River Dam", "Barrage Oued Rmel", "Presa del Salto del Perro", "Two Rivers Dam", "Saltpetre Dam")],
+    ],
+)
+def test_unmarked_water_counts_only_if_small_and_named(tags, area_km2, evidence):
+    assert year_round_evidence(tags, area_km2) == evidence
 
 
 @pytest.mark.parametrize(
