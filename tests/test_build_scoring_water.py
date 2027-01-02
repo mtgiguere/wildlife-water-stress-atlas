@@ -12,7 +12,7 @@ write is mocked. An integration test checks the real layer is dense enough.
 FUNCTION COVERAGE:
 ------------------
 - build_scoring_water(base, rivers, lakes, waterholes)
-- export_scoring_water(base_path, hydrorivers_path, seasonality_path, glwd_path, osm_path, output_path)
+- export_scoring_water(base_path, hydrorivers_path, seasonality_path, gauges_path, glwd_path, osm_path, output_path)
 - main()
 - load_postgis.load_water()
 """
@@ -30,7 +30,18 @@ from shapely.geometry import LineString, MultiLineString, Point, box
 
 import scripts.export_stress as export_stress
 import scripts.load_postgis as load_postgis
-from scripts.build_scoring_water import BASE_WATER_PATH, GLWD_PATH, HYDRORIVERS_PATH, OSM_WATER_PATH, RIVER_SEASONALITY_PATH, SCORING_WATER_PATH, build_scoring_water, export_scoring_water, main
+from scripts.build_scoring_water import (
+    BASE_WATER_PATH,
+    GLWD_PATH,
+    HYDRORIVERS_PATH,
+    OSM_WATER_PATH,
+    RIVER_GAUGES_PATH,
+    RIVER_SEASONALITY_PATH,
+    SCORING_WATER_PATH,
+    build_scoring_water,
+    export_scoring_water,
+    main,
+)
 from wildlife_water_stress_atlas.analytics.water_access import filter_accessible_water, usable_water_sql
 from wildlife_water_stress_atlas.config.species import get_stressor_params
 
@@ -59,9 +70,11 @@ def paths(tmp_path, base):
     base_path, rivers_path = tmp_path / "base.gpkg", tmp_path / "rivers.gpkg"
     base.to_file(base_path)
     segments = [MultiLineString([LineString([(20, -5), (21, -5)])]), MultiLineString([LineString([(22, -6), (23, -6)])])]
-    gpd.GeoDataFrame({"HYRIV_ID": [1, 2], "DIS_AV_CMS": [0.05, 120.0]}, geometry=segments, crs="EPSG:4326").to_file(rivers_path)
+    gpd.GeoDataFrame({"HYRIV_ID": [1, 2], "DIS_AV_CMS": [0.05, 120.0], "NEXT_DOWN": [0, 0], "UPLAND_SKM": [50.0, 9000.0]}, geometry=segments, crs="EPSG:4326").to_file(rivers_path)
     seasonality_path = tmp_path / "seasonality.csv"
     pd.DataFrame({"HYRIV_ID": [1, 2], "predprob30": [0.9, 0.1]}).to_csv(seasonality_path, index=False)
+    gauges_path = tmp_path / "gauges.csv"
+    pd.DataFrame({"HYRIV_ID": [1], "runs_dry": [True]}).to_csv(gauges_path, index=False)
     glwd_path = tmp_path / "glwd.tif"
     # Two-degree pixels from 20E, 10N: freshwater lake, reservoir, then a wetland the base already holds.
     pixels = np.array([[1, 0, 3], [0, 0, 0], [9, 0, 0]], dtype=np.uint8)
@@ -69,12 +82,12 @@ def paths(tmp_path, base):
         dst.write(pixels, 1)
     osm_path = tmp_path / "osm.gpkg"
     gpd.GeoDataFrame({"osm_id": ["node/1", "way/2"], "salty": [False, True]}, geometry=[Point(16, -19), box(17, -19, 17.1, -18.9)], crs="EPSG:4326").to_file(osm_path)
-    return base_path, rivers_path, seasonality_path, glwd_path, osm_path, tmp_path / "out" / "scoring.gpkg"
+    return base_path, rivers_path, seasonality_path, gauges_path, glwd_path, osm_path, tmp_path / "out" / "scoring.gpkg"
 
 
 def test_export_keeps_base_features_and_adds_every_river_and_lake(paths):
     export_scoring_water(*paths)
-    out = gpd.read_file(paths[5])
+    out = gpd.read_file(paths[6])
 
     assert out["water_type"].value_counts().to_dict() == {"river": 2, "lake": 2, "permanent_water": 2, "saline_lake": 1}
     assert set(out.columns) == SCHEMA
@@ -86,7 +99,7 @@ def test_export_keeps_base_features_and_adds_every_river_and_lake(paths):
 def test_export_records_the_size_of_each_source(paths):
     """Biologists set minimum sizes: flow for rivers, area for everything with one."""
     export_scoring_water(*paths)
-    out = gpd.read_file(paths[5])
+    out = gpd.read_file(paths[6])
     is_river = out["water_type"] == "river"
 
     assert sorted(out.loc[is_river, "flow_m3s"]) == pytest.approx([0.05, 120.0])
@@ -99,7 +112,7 @@ def test_export_records_the_size_of_each_source(paths):
 def test_a_species_needing_year_round_water_loses_the_seasonal_river(paths, monkeypatch):
     """min_months_water could never catch a river: every one said 12."""
     export_scoring_water(*paths)
-    out = gpd.read_file(paths[5])
+    out = gpd.read_file(paths[6])
     monkeypatch.setitem(get_stressor_params("Hippopotamus amphibius", "water"), "min_flow_m3s", 0.01)
     assert sorted(filter_accessible_water(out, "Hippopotamus amphibius").query("water_type == 'river'")["flow_m3s"]) == [0.05, 120.0]
 
@@ -109,7 +122,7 @@ def test_a_species_needing_year_round_water_loses_the_seasonal_river(paths, monk
 
 def test_waterholes_are_year_round_and_salty_ones_are_kept_apart(paths):
     export_scoring_water(*paths)
-    osm = gpd.read_file(paths[5]).query("source_id.str.startswith('osm_')").set_index("source_id")
+    osm = gpd.read_file(paths[6]).query("source_id.str.startswith('osm_')").set_index("source_id")
 
     assert osm["water_type"].to_dict() == {"osm_node/1": "permanent_water", "osm_way/2": "saline_lake"}
     assert osm["months_water"].tolist() == [12, 12]
@@ -118,6 +131,22 @@ def test_waterholes_are_year_round_and_salty_ones_are_kept_apart(paths):
 
 def test_building_without_river_predictions_is_an_error(paths):
     paths[2].unlink()
+    with pytest.raises(FileNotFoundError):
+        export_scoring_water(*paths)
+
+
+def test_a_gauge_overrules_the_prediction(paths):
+    """Kruger's Sabie and Crocodile are predicted to stop; their gauges say they rarely do."""
+    pd.DataFrame({"HYRIV_ID": [1, 2], "runs_dry": [False, True]}).to_csv(paths[3], index=False)
+    export_scoring_water(*paths)
+    rivers = gpd.read_file(paths[6]).query("water_type == 'river'").set_index("flow_m3s")
+
+    assert rivers["permanence"].to_dict() == {0.05: "permanent", 120.0: "seasonal"}
+    assert rivers["months_water"].to_dict() == {0.05: 12, 120.0: 11}
+
+
+def test_building_without_river_gauges_is_an_error(paths):
+    paths[3].unlink()
     with pytest.raises(FileNotFoundError):
         export_scoring_water(*paths)
 
@@ -170,7 +199,7 @@ def test_an_empty_input_is_an_error(base, empty):
 
 
 def test_failed_build_leaves_the_existing_layer_untouched(paths):
-    output_path = paths[5]
+    output_path = paths[6]
     export_scoring_water(*paths)
     before = output_path.read_bytes()
 
@@ -183,7 +212,7 @@ def test_failed_build_leaves_the_existing_layer_untouched(paths):
 def test_main_uses_the_default_paths():
     with patch("scripts.build_scoring_water.export_scoring_water") as mock_export:
         main()
-    mock_export.assert_called_once_with(BASE_WATER_PATH, HYDRORIVERS_PATH, RIVER_SEASONALITY_PATH, GLWD_PATH, OSM_WATER_PATH, SCORING_WATER_PATH)
+    mock_export.assert_called_once_with(BASE_WATER_PATH, HYDRORIVERS_PATH, RIVER_SEASONALITY_PATH, RIVER_GAUGES_PATH, GLWD_PATH, OSM_WATER_PATH, SCORING_WATER_PATH)
 
 
 def test_scoring_neither_reads_nor_writes_the_browser_display_layer():
@@ -260,6 +289,8 @@ def test_real_scoring_layer_contains_the_great_lakes(name, lon, lat, min_km2):
         ("Mara", 35.02, -1.54, "permanent"),
         ("Limpopo", 29.99, -22.22, "seasonal"),
         ("Shashe", 29.25, -22.10, "seasonal"),
+        ("Sabie at Lower Sabie", 31.92, -25.12, "permanent"),
+        ("Crocodile at Crocodile Bridge", 31.89, -25.36, "permanent"),
         ("Ewaso Ng'iro", 38.66, 1.06, "seasonal"),
     ],
 )

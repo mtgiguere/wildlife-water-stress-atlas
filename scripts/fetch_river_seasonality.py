@@ -33,52 +33,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pyogrio
-import requests
+
+from wildlife_water_stress_atlas.utils.remote_file import RemoteFile
 
 GIRES_URL = "https://ndownloader.figshare.com/files/28254582"  # GIRES_v10_shp.zip
 MEMBER = "GIRES_v10_shp/GIRES_v10_rivers_af.dbf"
 RIVER_SEASONALITY_PATH = Path("data/raw/water/rivers/river_seasonality.csv")
 CHUNK_BYTES = 16 * 1024 * 1024
-
-
-class RemoteFile(io.RawIOBase):
-    """A file on a web server, read in pieces, so zipfile can open one member of a big zip."""
-
-    def __init__(self, url: str):
-        self.url = url
-        self.position = 0
-        self.size = int(self._get(0, 0).headers["Content-Range"].split("/")[1])
-
-    def _get(self, first: int, last: int) -> requests.Response:
-        # stream: a server that ignores the range must not send the whole file before we notice.
-        response = requests.get(self.url, headers={"Range": f"bytes={first}-{last}"}, timeout=60, stream=True)
-        response.raise_for_status()
-        if response.status_code != 206:
-            response.close()
-            raise OSError(f"{self.url} does not support range requests")
-        return response
-
-    def seekable(self) -> bool:
-        return True
-
-    def readable(self) -> bool:
-        return True
-
-    def tell(self) -> int:
-        return self.position
-
-    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
-        self.position = {io.SEEK_SET: 0, io.SEEK_CUR: self.position, io.SEEK_END: self.size}[whence] + offset
-        return self.position
-
-    def readinto(self, buffer) -> int:
-        last = min(self.position + len(buffer), self.size) - 1
-        if last < self.position:
-            return 0
-        data = self._get(self.position, last).content
-        buffer[: len(data)] = data
-        self.position += len(data)
-        return len(data)
 
 
 def fetch_river_seasonality(output_path: Path = RIVER_SEASONALITY_PATH, url: str = GIRES_URL) -> None:
