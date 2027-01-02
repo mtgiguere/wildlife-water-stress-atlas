@@ -123,8 +123,10 @@ What the data can and can't tell you:
 - Rivers are either year-round (12 months) or seasonal (counted as 11, the most it
   can be: how many months they are dry is not known). So `"min_months_water": 12`
   leaves out seasonal rivers, and any lower number keeps them.
-- "Seasonal" is a model's prediction that a river stops flowing for 30 or more days
-  a year, not a measurement. It is sometimes wrong: it calls the Sabie seasonal.
+- "Seasonal" means a river stops flowing for about a month or more a year. On and near
+  a few hundred gauged rivers that was measured, sometimes decades ago. Everywhere else
+  it is a model's prediction, right about 70% of the time where we could check it, and
+  its usual mistake is calling a flowing river seasonal ([details](VALIDATION.md)).
   Pools can also remain after a river stops.
 - For other water types, months are estimated from the type.
 - A large wetland may be mapped as several touching pieces, each with its own area.

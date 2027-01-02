@@ -12,11 +12,13 @@ The base is the FULL layer. water_africa_simplified.gpkg is what the apps draw:
 it drops every wetland, floodplain, pan and saline lake and coarsens shapes.
 The base cache has no freshwater lakes; river lines drawn through them hid that.
 
-scripts/fetch_river_seasonality.py supplies which rivers run dry each year.
+scripts/fetch_river_seasonality.py predicts which rivers run dry each year;
+scripts/fetch_river_gauges.py overrules it where flow was measured.
 
 USAGE:
 ------
     python scripts/fetch_river_seasonality.py   # once
+    python scripts/fetch_river_gauges.py        # once
     python scripts/fetch_osm_water.py
     python scripts/build_scoring_water.py
     python scripts/load_postgis.py          # then load it for the POINTS export
@@ -38,6 +40,7 @@ from wildlife_water_stress_atlas.ingest.water import SCORING_WATER_PATH, GLWDWet
 BASE_WATER_PATH = Path("data/processed/water_africa.gpkg")
 HYDRORIVERS_PATH = Path("data/raw/water/rivers/HydroRIVERS_v10_af.gdb")
 RIVER_SEASONALITY_PATH = Path("data/raw/water/rivers/river_seasonality.csv")
+RIVER_GAUGES_PATH = Path("data/raw/water/rivers/river_gauges.csv")
 OSM_WATER_PATH = Path("data/raw/water/osm/year_round_water.gpkg")
 GLWD_PATH = Path("data/raw/water/glwd/GLWD_v2_0_main_class.tif")
 LAKE_CLASSES = {1, 3}  # freshwater lake, reservoir
@@ -86,10 +89,10 @@ def build_scoring_water(base: gpd.GeoDataFrame, rivers: gpd.GeoDataFrame, lakes:
     return combined
 
 
-def export_scoring_water(base_path: Path, hydrorivers_path: Path, seasonality_path: Path, glwd_path: Path, osm_path: Path, output_path: Path) -> None:
+def export_scoring_water(base_path: Path, hydrorivers_path: Path, seasonality_path: Path, gauges_path: Path, glwd_path: Path, osm_path: Path, output_path: Path) -> None:
     """Build the scoring layer and write it, replacing any existing one only on success."""
     lakes = GLWDWetlands(filepath=str(glwd_path), bbox=AFRICA_BBOX, region="africa", water_classes=LAKE_CLASSES).load()
-    rivers = HydroRivers(filepath=str(hydrorivers_path), region="africa", seasonality_path=str(seasonality_path)).load()
+    rivers = HydroRivers(filepath=str(hydrorivers_path), region="africa", seasonality_path=str(seasonality_path), gauges_path=str(gauges_path)).load()
     waterholes = OSMYearRoundWater(filepath=str(osm_path), region="africa").load()
     combined = build_scoring_water(gpd.read_file(base_path), rivers, lakes, waterholes)
 
@@ -102,7 +105,7 @@ def export_scoring_water(base_path: Path, hydrorivers_path: Path, seasonality_pa
 
 
 def main() -> None:
-    export_scoring_water(BASE_WATER_PATH, HYDRORIVERS_PATH, RIVER_SEASONALITY_PATH, GLWD_PATH, OSM_WATER_PATH, SCORING_WATER_PATH)
+    export_scoring_water(BASE_WATER_PATH, HYDRORIVERS_PATH, RIVER_SEASONALITY_PATH, RIVER_GAUGES_PATH, GLWD_PATH, OSM_WATER_PATH, SCORING_WATER_PATH)
 
 
 if __name__ == "__main__":  # pragma: no cover

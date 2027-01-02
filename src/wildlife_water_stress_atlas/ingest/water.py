@@ -69,6 +69,8 @@ import rasterio
 import rasterio.features
 from shapely.geometry import box, shape
 
+from wildlife_water_stress_atlas.ingest.river_gauges import river_verdicts
+
 logger = logging.getLogger(__name__)
 
 # The layer stress is scored against, built by scripts/build_scoring_water.py.
@@ -330,18 +332,25 @@ class HydroRivers(WaterSource):
         permanent : not likely to. months_water is 12.
         unknown   : no prediction. months_water is null.
 
+    gauges_path, the file scripts/fetch_river_gauges.py writes, overrules the prediction
+    on and near rivers where flow was measured (river_gauges.river_verdicts).
+
     "Stops flowing" is not "no water": pools can remain, and elephants dig.
     """
 
     SEASONAL_PROBABILITY = 0.5  # the cut-off GIRES uses for its own yes/no class
 
-    def __init__(self, *args, seasonality_path: str | None = None, **kwargs):
+    def __init__(self, *args, seasonality_path: str | None = None, gauges_path: str | None = None, **kwargs):
         super().__init__(*args, **kwargs)
         self.seasonality_path = seasonality_path
+        self.gauges_path = gauges_path
 
     def load(self) -> gpd.GeoDataFrame:
         """Load the HydroRIVERS geodatabase: the normalized schema plus flow_m3s."""
-        gdf = gpd.read_file(self.filepath, columns=["HYRIV_ID", "DIS_AV_CMS"])
+        network_columns = ["NEXT_DOWN", "UPLAND_SKM"] if self.gauges_path else []
+        gdf = gpd.read_file(self.filepath, columns=["HYRIV_ID", "DIS_AV_CMS", *network_columns])
+        # Before clipping: a gauge outside the box can speak for a river inside it.
+        measured_dry = river_verdicts(pd.read_csv(self.gauges_path), gdf) if self.gauges_path else pd.Series(dtype=bool)
 
         if gdf.crs is None:
             gdf = gdf.set_crs("EPSG:4326")
@@ -362,7 +371,9 @@ class HydroRivers(WaterSource):
 
         chance_dry = self._chance_dry(gdf)
         seasonal = (chance_dry >= self.SEASONAL_PROBABILITY) | (result["flow_m3s"] == 0)
-        result.loc[chance_dry.notna(), "permanence"] = "permanent"
+        measured = gdf["HYRIV_ID"].map(measured_dry) if self.gauges_path else pd.Series(np.nan, index=gdf.index)
+        seasonal = seasonal.mask(measured.notna(), measured == True)  # noqa: E712 (null where no gauge)
+        result.loc[chance_dry.notna() | measured.notna(), "permanence"] = "permanent"
         result.loc[seasonal, "permanence"] = "seasonal"
         result["months_water"] = result["permanence"].map({"permanent": 12, "seasonal": 11}).astype("Int64")
         result["mechanism"] = result["mechanism"].mask(seasonal, WaterMechanism.SEASONAL_SURFACE)
