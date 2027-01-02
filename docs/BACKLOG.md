@@ -487,7 +487,12 @@ everything, 5.9 km with year-round types and rivers >= 1 m3/s, 23.4 km with no r
       0.31 → 0.17, Kruger 0.28 → 0.12; 0.263 → 0.204 over the 1,500-sighting sample.
 - [ ] Test that rule on collared elephants in a third place
 - [ ] Unmarked springs (6,700): too few near the tracked elephants to judge
-- [ ] Kruger's main rivers (Sabie, Crocodile, Olifants, Letaba) are all called seasonal
+- [x] Rivers wrongly called seasonal (branch `feat/river-gauges`). Measured flow overrules
+      GIRES on and near 675 gauged rivers: 1,449 segments became year-round, 612 seasonal.
+      Elephant dry-season stress: Kruger 0.12 → 0.10; 0.204 → 0.197 over the sample.
+      GIRES is right at about 70% of African gauges it was not trained on.
+- [ ] Letaba, Olifants and the Sabie at Skukuza: need South Africa's own flow records
+      (dws.gov.za refuses scripted downloads; ask them for the data)
 - [ ] Show where unmarked waterholes could change the answer. In Kruger, counting all not
       marked dry would take the elephant from 0.12 to roughly 0.08
 - [ ] A file of known pumped waterholes, each with a source. OpenStreetMap marks some as

@@ -17,10 +17,10 @@ doi.org/10.5441/001/1.403h24q5). One Etosha animal has too few dry-season positi
 
 | Water counted | Etosha visits | chance | Kruger visits | chance |
 |---|---|---|---|---|
-| Marked year-round only (our first rule) | 20% | 4% | 12% | 5% |
-| **+ small waterholes with a name (our rule now)** * | **68%** | 14% | **52%** | 31% |
-| + all unmarked waterholes | 86% | 22% | 60% | 46% |
-| + those marked as drying up | 89% | 54% | 67% | 61% |
+| Marked year-round only (our first rule) | 20% | 4% | 17% | 8% |
+| **+ small waterholes with a name (our rule now)** * | **68%** | 14% | **54%** | 34% |
+| + all unmarked waterholes | 86% | 22% | 61% | 47% |
+| + those marked as drying up | 89% | 54% | 67% | 62% |
 
 \* Thought of after seeing the other rows, so it needs testing somewhere else.
 
@@ -29,12 +29,33 @@ doi.org/10.5441/001/1.403h24q5). One Etosha animal has too few dry-season positi
 1. **Counting only marked waterholes missed most of the water elephants use**, so stress
    came out too high. It looked cautious; the elephants disagreed, and we changed the rule.
 2. **Counting everything is not the answer.** With water mapped everywhere, a track gets
-   near some by luck. Waterholes with a name beat chance by the most in Kruger (+21
+   near some by luck. Waterholes with a name beat chance by the most in Kruger (+20
    points, against +14 for all unmarked) and do nearly as well in Etosha (+54, +64).
    We count them up to 1 km²: without that cap, Lakes Natron and Eyasi came in as fresh
    water. The cap changes neither park.
-3. **Kruger's rivers look wrong.** The river data calls the Sabie, Crocodile, Olifants and
-   Letaba all likely to stop flowing. The 26-river check in the backlog was too kind.
+3. **River gauges fixed some of Kruger's rivers, but did not improve this check.** The
+   lower Sabie and the Crocodile are now year-round. Visits rose from 52% to 54% and
+   chance from 31% to 34%. We made the change because flow was measured there, not
+   because of the elephants.
+
+## Checking which rivers run dry
+
+GIRES predicts which rivers stop flowing for 30+ days a year. We compared it with African
+gauges (GSIM) it was not trained on, 242 of them:
+
+| Gauges | GIRES right | flowing rivers called dry |
+|---|---|---|
+| It was trained on (352) | 89% | 21% |
+| It had not seen (242) | about 70% | about 40% |
+
+So where flow was measured we use the measurement (`scripts/fetch_river_gauges.py`), and
+carry it along the same river until the catchment changes by half. Hiding 42 gauges in
+turn, the neighbouring gauge was right for 34 and GIRES for 29. Raising GIRES' 50% cut-off
+instead only swaps one mistake for the other.
+
+Still wrong or unsure: the Letaba and the Sabie at Skukuza have no usable gauge, and the
+Olifants inside Kruger follows a gauge that stopped in 1970. Half the gauges stopped
+before the late 1990s. Everywhere else is still the prediction.
 
 ## Limits
 
